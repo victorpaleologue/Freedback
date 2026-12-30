@@ -30,6 +30,10 @@ Freedback is a federated, open feedback protocol whose native wire format is
 5. **Everything in Rust except the web widgets and the Firefox extension** (JS).
    Rust targets native + WASM. WASM = **wasm32-unknown-unknown in a browser
    only** (wasm-bindgen / browser fetch). NOT wasm32-wasi, NOT server-side WASM.
+   **Exception:** a certified PHP+MySQL server implementation is permitted for
+   PHP-only hosts that can't run a persistent process/Docker — see "Alternate
+   implementations" below. Rust stays the reference implementation; the
+   exception is for *hosting reach*, not for defining new semantics.
 6. **Storage is abstracted behind a trait.** Primary impl = Oxigraph (embedded
    RDF/SPARQL). Mock impl = SQLite / in-memory (for tests).
 7. **HTTP/1.1 batch, not real-time.** No WebSocket. Optimize for bulk POST and
@@ -65,6 +69,11 @@ agent-prompts/      # equivalence-detection prompt (component 8)
 oxigraph, shacl_validation) are gated behind the `jsonld` / `shacl` features.
 WASM consumers depend on it with `default-features = false`.
 
+`alt-implementations/` (top-level, sibling to `crates/`) holds certified
+non-Rust server implementations — currently just `php-server/` — under the
+rules in "Alternate implementations" below. Nothing in `crates/` depends on
+it, and it never defines protocol semantics.
+
 ## Crate verdicts (WASM/native)
 
 | Need | Crate | WASM | Notes |
@@ -78,6 +87,57 @@ WASM consumers depend on it with `default-features = false`.
 | RDF store | oxigraph | ✅ in-memory (`default-features=false`) | RocksDB native-only |
 | Local KV | redb | ✅ | advanced-client store |
 | SQLite mock | rusqlite | ❌ C dep | native test mock only |
+
+## Alternate implementations (certified, non-reference)
+
+Rust is the **only** reference implementation — it defines semantics. A
+non-Rust server implementation may exist *only* to reach hosts Rust can't
+(e.g. PHP-only shared hosting with no persistent process/Docker), and only
+once it is certified against the conformance suite below. It MUST NOT
+introduce new behavior; any divergence from Rust that survives review is
+treated as a **spec bug** (fix `ontology/shapes.ttl` / the ADR / the context,
+not whichever implementation happens to be "wrong") rather than papered over
+in either codebase.
+
+**PHP+MySQL exception.** Scope: a feedback-server equivalent (publish/serve/
+`/sync`) for PHP-only hosts. Lives at top-level `alt-implementations/
+php-server/` (sibling to `crates/`, not under it — it's not Rust and not
+WASM). Does not need to cover discovery-server or collection-server unless a
+PHP host specifically needs them.
+
+Requirements before this is documented as supported (not just "exists"):
+
+- **Validation stays in SHACL** (invariant 3 still applies). PHP MUST
+  validate against the real `ontology/shapes.ttl` via an actual SHACL engine
+  (sidecar process / shared validation service) — no hand-rolled
+  re-implementation of shape semantics in PHP.
+- **Ownership semantics match invariant 4.** Signed edits supersede by
+  `(issuer, target)` (newest wins); signed deletes actually erase and leave
+  only a content-free tombstone (`dedup_id` + proof), per ADR 0021. PHP MUST
+  NOT retain erased content past the tombstone, and MUST reject re-ingestion
+  of a tombstoned `dedup_id`.
+- **Golden fixture vectors.** A language-neutral corpus (annotation in →
+  expected JCS canonical bytes, `dedup_id`, SHACL verdict, signature-verify
+  result) that Rust, the widget JS, and PHP all reproduce byte-for-byte. If
+  no such corpus is pinned yet for a given case, generate it from the Rust
+  implementation (the reference) rather than hand-deriving it — don't trust
+  a paraphrase of RFC 8785/JCS behavior over the actual canonicalizer output.
+- **External formal oracles, not invented ones.** JCS canonicalization
+  against RFC 8785 reference vectors; ECDSA P-256 sign/verify against Project
+  Wycheproof vectors (malleable signatures, degenerate r/s, DER edge cases).
+- **Black-box HTTP conformance suite.** Implementation-agnostic (speaks only
+  HTTP), run against whichever server is under test. Pagination, batch
+  semantics, idempotency on `dedup_id` collision, error shapes, selector
+  overlap — anywhere PHP and Rust give different-but-each-defensible answers
+  to the same case is a spec ambiguity to resolve, not a PHP bug to silently
+  match.
+- **Storage honors the same contract as `FeedbackStore`** (content-addressed
+  by `dedup_id`, edit-supersede and tombstone-erasure semantics) even though
+  MySQL isn't a Rust trait impl — the semantics, not the trait, are what must
+  match.
+
+Until a PHP implementation passes all of the above in CI, it is experimental
+and MUST NOT be advertised as a conforming Freedback server.
 
 ## Stable-URL policy
 
