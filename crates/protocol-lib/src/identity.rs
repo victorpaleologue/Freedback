@@ -128,11 +128,22 @@ pub fn issuer_id_from_verifying_key(vk: &VerifyingKey) -> Result<String> {
     Ok(format!("urn:freedback:key:{}", hex_lower(&digest)))
 }
 
+/// Check that an annotation signed by `public_key_pem` does not claim to be by
+/// someone else: a stated `creator.id` must be the issuer id of that key
+/// (ADR 0025). An annotation without a creator claims nothing, and passes.
+pub(crate) fn check_creator(ann: &Annotation, public_key_pem: &str) -> Result<()> {
+    match &ann.creator {
+        Some(c) if c.id != issuer_id_from_pem(public_key_pem)? => Err(Error::CreatorMismatch),
+        _ => Ok(()),
+    }
+}
+
 /// Verify the detached signature carried by an annotation.
 ///
 /// Recomputes the canonical bytes (with `id`/`signature` removed) and checks the
 /// ECDSA signature against the public key embedded in `signature.kid`. Any
-/// tampering with the content invalidates the signature.
+/// tampering with the content invalidates the signature. A valid signature by a
+/// key other than the stated creator's is [`Error::CreatorMismatch`].
 pub fn verify_annotation(ann: &Annotation) -> Result<()> {
     let sig = ann
         .signature
@@ -154,7 +165,8 @@ pub fn verify_annotation(ann: &Annotation) -> Result<()> {
         .map_err(|e| Error::Crypto(format!("bad base64url signature: {e}")))?;
     let ecdsa = EcdsaSig::from_slice(&raw).map_err(|_| Error::SignatureInvalid)?;
     vk.verify(&bytes, &ecdsa)
-        .map_err(|_| Error::SignatureInvalid)
+        .map_err(|_| Error::SignatureInvalid)?;
+    check_creator(ann, &sig.kid)
 }
 
 use p256::pkcs8::DecodePublicKey;
@@ -172,7 +184,7 @@ fn hex_lower(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Annotation, Body, Motivation, Target};
+    use crate::model::{Annotation, Body, Creator, Motivation, Target};
 
     fn sample() -> Annotation {
         Annotation::new(
@@ -202,6 +214,21 @@ mod tests {
         assert!(matches!(
             verify_annotation(&ann),
             Err(Error::SignatureInvalid)
+        ));
+    }
+
+    #[test]
+    fn creator_must_be_the_signing_key() {
+        let id = Identity::generate();
+        let mut ann = sample().with_creator(Creator::new(id.issuer_id().unwrap()));
+        id.sign_annotation(&mut ann).unwrap();
+        verify_annotation(&ann).unwrap();
+
+        // Someone else signs the very same content, creator included.
+        Identity::generate().sign_annotation(&mut ann).unwrap();
+        assert!(matches!(
+            verify_annotation(&ann),
+            Err(Error::CreatorMismatch)
         ));
     }
 

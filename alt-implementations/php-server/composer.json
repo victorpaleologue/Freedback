@@ -1,0 +1,30 @@
+{
+    "name": "freedback/php-server",
+    "description": "Certified, non-reference PHP+MySQL Freedback feedback-server implementation for PHP-only hosts. See CLAUDE.md \u00a7\u201cAlternate implementations\u201d. Rust is the reference implementation; this exists for hosting reach only.",
+    "type": "project",
+    "license": "MIT",
+    "version": "0.3.1",
+    "require": {
+        "php": ">=8.1",
+        "ext-openssl": "*",
+        "ext-pdo": "*",
+        "ext-json": "*",
+        "digitalbazaar/json-ld": "^0.4.8"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^10.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "Freedback\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Freedback\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit tests"
+    }
+}

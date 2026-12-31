@@ -331,8 +331,10 @@ pub async fn submit(
     State(state): State<AppState>,
     Path(jwt): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let mut ann = freedback_protocol::from_jwt(&jwt)
-        .map_err(|e| ApiError::unauthorized(format!("invalid JWT: {e}")))?;
+    let mut ann = freedback_protocol::from_jwt(&jwt).map_err(|e| {
+        let msg = format!("invalid JWT: {e}");
+        crate::auth::signature_error(e, msg)
+    })?;
 
     ann.structural_check()?;
     let outcome = state.validator.validate(&ann)?;
@@ -367,8 +369,10 @@ pub async fn submit_mangrove(
     State(state): State<AppState>,
     Path(jwt): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let mut ann = freedback_protocol::from_mangrove_jwt(&jwt)
-        .map_err(|e| ApiError::unauthorized(format!("invalid Mangrove review JWT: {e}")))?;
+    let mut ann = freedback_protocol::from_mangrove_jwt(&jwt).map_err(|e| {
+        let msg = format!("invalid Mangrove review JWT: {e}");
+        crate::auth::signature_error(e, msg)
+    })?;
 
     ann.structural_check()?;
     let outcome = state.validator.validate(&ann)?;
@@ -676,6 +680,15 @@ pub async fn well_known(State(state): State<AppState>) -> Json<Value> {
     // (ADR 0022). Omitted entirely when unconfigured.
     if let Some(license) = &state.default_license {
         doc["license"] = json!(license);
+    }
+    // Which operations need a `Freedback-Key` (ADR 0027). Omitted when none do.
+    let restricted = [
+        ("publish", state.access.restricts_publishing()),
+        ("read", state.access.restricts_reading()),
+    ];
+    let restricted: Vec<_> = restricted.iter().filter(|r| r.1).map(|r| r.0).collect();
+    if !restricted.is_empty() {
+        doc["keyRequired"] = json!(restricted);
     }
     Json(doc)
 }

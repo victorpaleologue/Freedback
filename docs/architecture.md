@@ -101,6 +101,8 @@ The non-obvious decisions are written up as ADRs in [`docs/adr/`](./adr):
 - [0021 — Right to erasure: author-signed deletion replaces "append-only"](./adr/0021-right-to-erasure-deletion.md)
 - [0022 — Data licensing: a `rights` IRI on the annotation](./adr/0022-data-licensing.md)
 - [0023 — The issue / problem-report feedback type](./adr/0023-issue-feedback-type.md)
+- [0024 — Replies & threaded discussion via `oa:replying`](./adr/0024-replies-threading.md)
+- [0025 — A signed annotation's creator is its signing key](./adr/0025-creator-is-the-signing-key.md)
 
 See [`roadmap.md`](./roadmap.md) for milestones and the issue map, and
 [`attributions.md`](./attributions.md) for harvested-code provenance.

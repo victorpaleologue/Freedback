@@ -1,0 +1,4 @@
+# Used when the web root is this folder instead of public/: sends every request
+# into public/, so nothing else here (config.php, src/...) can be fetched.
+RewriteEngine On
+RewriteRule ^(.*)$ public/$1 [L]

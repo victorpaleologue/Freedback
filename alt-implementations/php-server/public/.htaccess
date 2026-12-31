@@ -1,0 +1,8 @@
+RewriteEngine On
+
+# Apache hides this header from PHP on many hosts; app tokens need it.
+RewriteRule ^ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+# Everything that is not a real file goes to the server.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ index.php [L]

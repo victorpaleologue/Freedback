@@ -1,6 +1,7 @@
 # ADR 0003 — Self-signed P-256 identity (federating) + OAuth silos
 
-- **Status:** accepted (extended by ADR 0021: the key also authorizes erasure)
+- **Status:** accepted (extended by ADR 0021: the key also authorizes erasure;
+  and by ADR 0025: a stated creator must be the signing key)
 - **Date:** 2026-06-21
 
 ## Context

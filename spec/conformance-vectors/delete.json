@@ -1,0 +1,14 @@
+{
+  "canonical_bytes_utf8": "{\"annotation\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"created\":\"2026-07-05T12:00:00Z\",\"type\":\"Delete\"}",
+  "case": "delete",
+  "document": {
+    "annotation": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "created": "2026-07-05T12:00:00Z",
+    "signature": {
+      "alg": "ES256",
+      "kid": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEqxy2KS6DRgTSa3Na9x55l2/kqclM\nLyP39aOP1p/kaX56vypR18vPokfygxIJ05000YUSwO8297t6IbSqXd99tA==\n-----END PUBLIC KEY-----\n",
+      "sig": "oXefeXx-VfQgq7EmIAOF9GnkLD8g0_J5OEQvgpeXFDocgiLrSPgAyos_YnRX-nzcz71f0URh0r-fEnj0bd6kiA"
+    },
+    "type": "Delete"
+  }
+}

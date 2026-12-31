@@ -76,6 +76,13 @@
       "manifest": "firefox-extension/manifest.json",
       "kind": "json",
       "tagPrefix": "firefox-extension"
+    },
+    {
+      "name": "php-server",
+      "path": "alt-implementations/php-server",
+      "manifest": "alt-implementations/php-server/composer.json",
+      "kind": "json",
+      "tagPrefix": "php-server"
     }
   ]
 }
