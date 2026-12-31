@@ -11,6 +11,9 @@
 //!   directly and the JSON-Lines snapshot loop is skipped.)
 //! - `FREEDBACK_OAUTH_TOKEN` + `FREEDBACK_OAUTH_APP` + `FREEDBACK_OAUTH_USER`
 //!   (optional single demo bearer token → app-scoped identity)
+//! - `FREEDBACK_APP_KEYS` / `FREEDBACK_READ_KEYS` (optional comma-separated keys:
+//!   when set, publishing / reading needs one of them in the `Freedback-Key`
+//!   header; ADR 0027)
 //! - `FREEDBACK_DEFAULT_LICENSE` (optional license IRI, e.g.
 //!   `https://creativecommons.org/licenses/by/4.0/`: advertised in
 //!   `/.well-known/freedback` as `"license"` — annotations without an explicit
@@ -20,7 +23,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use freedback_feedback_server::{build_app, AppState};
+use freedback_feedback_server::{build_app, AccessKeys, AppState};
 use freedback_storage::{FeedbackStore, OxigraphStore};
 
 #[tokio::main]
@@ -77,6 +80,14 @@ async fn main() -> anyhow::Result<()> {
             state = state.with_default_license(license.trim().to_string());
         }
     }
+
+    // Optional access keys. A mistake here must stop the server, not open it.
+    let access = AccessKeys::new(
+        key_list("FREEDBACK_APP_KEYS")?,
+        key_list("FREEDBACK_READ_KEYS")?,
+    )
+    .map_err(anyhow::Error::msg)?;
+    state = state.with_access_keys(access);
 
     // Optional single demo OAuth token.
     if let (Ok(token), Ok(app), Ok(user)) = (
@@ -141,6 +152,15 @@ fn build_store(rocksdb_path: &Option<String>) -> anyhow::Result<(Arc<dyn Feedbac
         );
     }
     Ok((Arc::new(OxigraphStore::new()?), false))
+}
+
+/// A comma-separated list of keys; empty when the variable is not set.
+fn key_list(name: &str) -> anyhow::Result<Vec<String>> {
+    match std::env::var(name) {
+        Ok(v) => Ok(v.split(',').map(|k| k.trim().to_string()).collect()),
+        Err(std::env::VarError::NotPresent) => Ok(Vec::new()),
+        Err(e) => anyhow::bail!("{name}: {e}"),
+    }
 }
 
 /// A truthy env flag: set and not one of `0`/`false`/`no`/`off`/empty.

@@ -33,7 +33,7 @@ Have these at hand:
 
 ## 1. Get the package
 
-You need `freedback-php-server-0.2.0.zip`. To build it from this repository,
+You need `freedback-php-server-0.3.0.zip`. To build it from this repository,
 run this on a computer with PHP, Composer and `zip`:
 
 ```sh
@@ -176,12 +176,40 @@ All settings are in `config.php`. A change applies to the next request.
 | `cors_allow_all` | Lets pages on other domains use this server | `false` (the example file says `true`) |
 | `cache_max_age` | Seconds during which browsers may reuse a list of results | `30` |
 | `default_license` | Web address of the license for annotations that state none | None |
+| `app_keys` | Keys that allow publishing (see below) | Anyone may publish |
+| `read_keys` | Keys that allow reading (see below) | Anyone may read |
 | `oauth_tokens` | Apps that publish for their users (see below) | None |
 | `check_key` | Enables the check page | Page is off |
 
-**Who can publish?** Anyone. Each author signs with their own key, and only that
+**Who can publish?** Anyone, unless you set `app_keys`. Each author signs with their own key, and only that
 key can erase the result. This server does not limit how much one person
 publishes, so use your host's protections if you need a limit.
+
+**A private server.** To collect feedback from your own app and keep it to
+yourself, set both lists of keys, with a different long random key in each:
+
+```php
+'app_keys' => ['my-app' => 'a-long-random-key'],
+'read_keys' => ['me' => 'another-long-random-key'],
+```
+
+A client sends its key with each request, in the header `Freedback-Key`.
+
+- The **app key** only allows publishing. You can put it in your app, but it is not
+  a secret there: anyone can unpack an app and read it. It keeps strangers and
+  robots away, and no more. With it, nobody can read, change or erase feedback.
+- The **read key** gives access to everything. Never put it in an app.
+- Each installed app still signs with its own key, made on the device. Authors can
+  erase their feedback without an app key, even after you change it.
+
+If an app key is abused, remove it. Versions of the app that use it can no longer
+publish. So give each app, or each major version, its own key.
+
+To run the smoke test on a private server, give it both keys:
+
+```sh
+FREEDBACK_APP_KEY=… FREEDBACK_READ_KEY=… php bin/smoke-test.php https://feedback.example.com
+```
 
 **App tokens.** An app can publish without a signature by sending a secret token.
 Each token stands for one user of one app:
@@ -192,13 +220,15 @@ Each token stands for one user of one app:
 ],
 ```
 
-Keep tokens on the app's own server. Never put one in a web page.
+Keep tokens on the app's own server. Never put one in a web page or in an app that
+you distribute: whoever finds it can act as that user.
 
 ## Day to day
 
 **Update.** Back up the database and `config.php`. Upload the new package over the
 old one; it contains no `config.php`, so yours stays. Then repeat steps 6 and 7.
-Coming from version 0.1.0, delete `bin/freedback-sidecar`: it is no longer used.
+Coming from version 0.1.0, delete `bin/freedback-sidecar`, and the `sidecar`
+setting if you have one: they are no longer used.
 
 **Back up.** Save the database and `config.php`. Authors have the right to erase
 what they wrote, and old backups still contain it, so do not keep backups longer
@@ -224,6 +254,7 @@ the PHP error log of your hosting panel, on lines starting with `freedback:`.
 | Check: `FAIL  base_url matches…` | Correct `base_url`. It must be exactly the address you use, including `www.` if any. |
 | Smoke test stops at `/.well-known/freedback` | Some hosts reserve `/.well-known` for certificates. Ask them to let other names through. |
 | Smoke test fails on *sees the Authorization header* | The host removes it. Only app tokens are affected. |
+| `publishing here needs an app key`, or `reading here needs a read key` | This server is private. Send the key in the header `Freedback-Key`. |
 | Widgets show nothing, and the browser console mentions *CORS* | Set `cors_allow_all` to `true`. |
 
 Still stuck? [Open an issue](https://github.com/victorpaleologue/freedback/issues)

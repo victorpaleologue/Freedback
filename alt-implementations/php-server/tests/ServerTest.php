@@ -230,6 +230,39 @@ final class ServerTest extends TestCase
         }
     }
 
+    public function testPrivateServerNeedsTheRightKey(): void
+    {
+        $store = (new \ReflectionProperty($this->server, 'store'))->getValue($this->server);
+        $server = new Server($store, Validator::default(), 'http://test.local', appKeys: ['a' => 'app-key'], readKeys: ['r' => 'read-key']);
+        $author = new Author();
+        $ann = $author->comment('https://example.com/', 'private');
+        $id = \Freedback\Canonical\DedupId::compute($ann);
+        $status = fn (string $method, string $path, string $key, string $body = ''): int => $server->handle(
+            $this->req($method, $path, ['target' => 'x'], $key === '' ? [] : ['freedback-key' => $key], $body)
+        )['status'];
+
+        foreach (['', 'read-key', 'app-keyX', 'app-ke'] as $key) {
+            self::assertSame(401, $status('POST', '/annotations/', $key, json_encode($ann)), $key);
+        }
+        self::assertSame(201, $status('POST', '/annotations/', 'app-key', json_encode($ann)));
+        unset($ann['signature']);
+        self::assertSame(401, $status('POST', '/annotations/', 'app-key', json_encode($ann)), 'still needs a signature');
+
+        foreach (['GET /annotations/', 'HEAD /annotations/', "GET /annotations/{$id}", 'POST /annotations/by-id', 'GET /tombstones', 'GET /sync', 'GET /nope', 'PUT /annotations/'] as $route) {
+            [$method, $path] = explode(' ', $route);
+            self::assertSame(401, $status($method, $path, ''), $route);
+            self::assertSame(401, $status($method, $path, 'app-key'), $route);
+            self::assertNotSame(401, $status($method, $path, 'read-key'), $route);
+        }
+        $page = $server->handle($this->req('GET', '/annotations/', headers: ['freedback-key' => 'read-key']));
+        self::assertSame('private, no-cache', $page['headers']['Cache-Control']);
+
+        $wellKnown = $server->handle($this->req('GET', '/.well-known/freedback'));
+        self::assertSame(['publish', 'read'], json_decode($wellKnown['body'], true)['keyRequired']);
+        self::assertSame(204, $status('OPTIONS', '/annotations/', ''));
+        self::assertSame(204, $status('DELETE', "/annotations/{$id}", '', json_encode($author->delete($id))), 'erasure needs no key');
+    }
+
     private function publish(array $annotation): string
     {
         $res = $this->server->handle($this->req('POST', '/annotations/', body: json_encode($annotation)));

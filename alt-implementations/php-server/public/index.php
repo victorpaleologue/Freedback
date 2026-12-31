@@ -24,6 +24,8 @@ try {
         cacheMaxAge: $config->cacheMaxAge,
         corsAllowAll: $config->corsAllowAll,
         defaultLicense: $config->defaultLicense,
+        appKeys: $config->appKeys,
+        readKeys: $config->readKeys,
     );
 
     $headers = [];

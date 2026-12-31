@@ -9,6 +9,9 @@ declare(strict_types=1);
 //
 // It publishes under a made-up target with a throwaway key and erases all of it
 // again. Each run leaves a few tombstones (ids of erased items, no content).
+//
+// For a private server, give the keys in the environment variables
+// FREEDBACK_APP_KEY and FREEDBACK_READ_KEY.
 
 require __DIR__ . '/../vendor/autoload.php';
 
@@ -22,9 +25,17 @@ if (preg_match('#^https?://#', $base) !== 1 || !extension_loaded('curl')) {
     exit(2);
 }
 
-/** @return array{status:int, headers:array<string,string>, text:string, json:mixed} */
-function http(string $method, string $url, mixed $body = null, array $headers = []): array
+/**
+ * @param ?string $key the access key to send; by default, the right one if there is one
+ * @return array{status:int, headers:array<string,string>, text:string, json:mixed}
+ */
+function http(string $method, string $url, mixed $body = null, array $headers = [], ?string $key = null): array
 {
+    $publishing = $method === 'POST' && str_ends_with($url, '/annotations/');
+    $key ??= (string) getenv($publishing ? 'FREEDBACK_APP_KEY' : 'FREEDBACK_READ_KEY');
+    if ($key !== '' && $method !== 'DELETE') {
+        $headers[] = "Freedback-Key: {$key}";
+    }
     $curl = curl_init($url);
     $received = [];
     curl_setopt_array($curl, [
@@ -85,9 +96,34 @@ if (!check('describes itself at /.well-known/freedback', ($r['json']['protocol']
 }
 check('its configured address is the one tested', ($r['json']['links'][0]['href'] ?? null) === "{$base}/.well-known/freedback", $r);
 
-// --- Publish and read
+$closed = $r['json']['keyRequired'] ?? [];
+
 $old = $author->rating($target, 2, $now - 60);
 $oldId = DedupId::compute($old);
+
+// --- Is it as private as it says?
+$appKey = (string) getenv('FREEDBACK_APP_KEY');
+$readKey = (string) getenv('FREEDBACK_READ_KEY');
+foreach (['publish' => ['FREEDBACK_APP_KEY', $appKey], 'read' => ['FREEDBACK_READ_KEY', $readKey]] as $what => [$variable, $key]) {
+    if (in_array($what, $closed, true) !== ($key !== '')) {
+        check($key === '' ? "this server needs a key to {$what}: set {$variable}" : "needs a key to {$what}, as {$variable} suggests", false);
+        exit(1);
+    }
+}
+if ($appKey !== '') {
+    $statuses = array_map(fn (string $k): int => http('POST', $annotations, $old, key: $k)['status'], ['', "{$appKey}x", $readKey ?: 'x']);
+    check('publishes nothing without the app key', $statuses === [401, 401, 401]);
+}
+if ($readKey !== '') {
+    $urls = [$annotations, $list, "{$annotations}{$oldId}", "{$base}/tombstones", "{$base}/sync?target=x", "{$base}/nothing-here"];
+    $statuses = array_map(fn (string $url): int => http('GET', $url, key: '')['status'], $urls);
+    $statuses[] = http('HEAD', $annotations, key: '')['status'];
+    $statuses[] = http('GET', $annotations, key: $appKey ?: 'x')['status'];
+    $statuses[] = http('POST', "{$annotations}by-id", ['ids' => [$oldId]], key: $appKey ?: 'x')['status'];
+    check('shows nothing without the read key, even to an app', array_unique($statuses) === [401]);
+}
+
+// --- Publish and read
 $r = http('POST', $annotations, $old);
 if (!check('accepts a signed rating', $r['status'] === 201 && ($r['json']['id'] ?? null) === "{$annotations}{$oldId}", $r)) {
     exit(1);
@@ -108,6 +144,9 @@ check('recognizes the same rating written differently', $r['status'] === 201 && 
 
 $r = http('GET', $list);
 check('lists it once', $r['status'] === 200 && ($r['json']['partOf']['total'] ?? null) === 1, $r);
+if ($readKey !== '') {
+    check('keeps private pages out of shared caches', str_contains($r['headers']['cache-control'] ?? '', 'private'), $r);
+}
 check('links pages', str_contains($r['headers']['link'] ?? '', 'rel="last"'), $r);
 $cached = http('GET', $list, null, ['If-None-Match: ' . ($r['headers']['etag'] ?? 'none')]);
 check('answers 304 when nothing changed', $cached['status'] === 304, $cached);

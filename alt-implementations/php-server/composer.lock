@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "c6c45b2b4b993c7f2999d661c109210d",
+    "content-hash": "b03a584e1091656b27fa1f93d6138404",
     "packages": [
         {
             "name": "digitalbazaar/json-ld",

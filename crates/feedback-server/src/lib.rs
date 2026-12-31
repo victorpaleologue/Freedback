@@ -14,12 +14,14 @@ use freedback_protocol::Validator;
 use freedback_storage::FeedbackStore;
 use tower_http::trace::TraceLayer;
 
+pub mod access;
 pub mod auth;
 pub mod collection;
 pub mod error;
 pub mod handlers;
 pub mod httpdate;
 
+pub use access::AccessKeys;
 pub use auth::OAuth;
 pub use error::ApiError;
 
@@ -34,6 +36,8 @@ pub struct AppState {
     pub base_url: String,
     /// OAuth bearer-token → `(app_id, user_id)` map (the non-federating identity).
     pub oauth: Arc<OAuth>,
+    /// Keys required to publish or to read (ADR 0027). Empty: open to anyone.
+    pub access: Arc<AccessKeys>,
     /// Default page size for collection reads.
     pub page_size: usize,
     /// `max-age` (seconds) advertised in the collection `Cache-Control` header,
@@ -71,6 +75,7 @@ impl AppState {
             validator: Arc::new(Validator::default()),
             base_url: base_url.into(),
             oauth: Arc::new(OAuth::default()),
+            access: Arc::new(AccessKeys::default()),
             page_size: 50,
             cache_max_age: 30,
             server_key_pem: None,
@@ -103,6 +108,12 @@ impl AppState {
     /// Override the collection `Cache-Control: max-age` (builder style).
     pub fn with_cache_max_age(mut self, secs: u64) -> Self {
         self.cache_max_age = secs;
+        self
+    }
+
+    /// Require access keys to publish and/or read (ADR 0027).
+    pub fn with_access_keys(mut self, keys: AccessKeys) -> Self {
+        self.access = Arc::new(keys);
         self
     }
 
@@ -145,6 +156,10 @@ pub fn build_app(state: AppState) -> Router {
         .route("/sync", get(handlers::get_sync))
         .route("/negentropy", post(handlers::post_negentropy))
         .route("/.well-known/freedback", get(handlers::well_known))
+        .layer(axum::middleware::from_fn_with_state(
+            state.access.clone(),
+            access::gate,
+        ))
         .layer(TraceLayer::new_for_http());
 
     let router = if cors_permissive {
@@ -165,6 +180,11 @@ fn permissive_cors() -> tower_http::cors::CorsLayer {
     tower_http::cors::CorsLayer::new()
         .allow_origin(tower_http::cors::Any)
         .allow_methods([Method::GET, Method::POST, Method::DELETE, Method::OPTIONS])
-        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION, header::ACCEPT])
+        .allow_headers([
+            header::CONTENT_TYPE,
+            header::AUTHORIZATION,
+            header::ACCEPT,
+            header::HeaderName::from_static(access::KEY_HEADER),
+        ])
         .expose_headers([header::ETAG, header::LAST_MODIFIED, header::LINK])
 }

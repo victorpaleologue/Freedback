@@ -681,5 +681,14 @@ pub async fn well_known(State(state): State<AppState>) -> Json<Value> {
     if let Some(license) = &state.default_license {
         doc["license"] = json!(license);
     }
+    // Which operations need a `Freedback-Key` (ADR 0027). Omitted when none do.
+    let restricted = [
+        ("publish", state.access.restricts_publishing()),
+        ("read", state.access.restricts_reading()),
+    ];
+    let restricted: Vec<_> = restricted.iter().filter(|r| r.1).map(|r| r.0).collect();
+    if !restricted.is_empty() {
+        doc["keyRequired"] = json!(restricted);
+    }
     Json(doc)
 }

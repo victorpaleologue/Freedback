@@ -28,7 +28,7 @@ use Freedback\Validation\ValidatorException;
  */
 final class Server
 {
-    public const VERSION = '0.2.0';
+    public const VERSION = '0.3.0';
 
     /** Same cap as the Rust server (axum's default body limit). */
     private const MAX_BODY_BYTES = 2 * 1024 * 1024;
@@ -40,7 +40,11 @@ final class Server
     private const CONTAINER_ALLOW = 'GET, HEAD, POST, OPTIONS';
     private const ITEM_ALLOW = 'GET, HEAD, DELETE, OPTIONS';
 
-    /** @param array<string,array{0:string,1:string}> $oauthTokens token => [app_id, user_id] */
+    /**
+     * @param array<string,array{0:string,1:string}> $oauthTokens token => [app_id, user_id]
+     * @param array<string> $appKeys if any, publishing needs one of them
+     * @param array<string> $readKeys if any, reading needs one of them
+     */
     public function __construct(
         private readonly MySqlStore $store,
         private readonly Validator $validator,
@@ -50,6 +54,8 @@ final class Server
         private readonly int $cacheMaxAge = 30,
         private readonly bool $corsAllowAll = false,
         private readonly ?string $defaultLicense = null,
+        private readonly array $appKeys = [],
+        private readonly array $readKeys = [],
     ) {
     }
 
@@ -61,7 +67,13 @@ final class Server
     {
         $method = strtoupper($req['method']);
         try {
+            $access = $this->accessNeeded($method, $req['path']);
+            $this->requireKey($access, $req['headers']['freedback-key'] ?? '');
             $res = $this->route($method === 'HEAD' ? 'GET' : $method, $req);
+            if ($access !== null && $this->readKeys !== []) {
+                // A shared cache must never hand this to someone without the key.
+                $res['headers']['Cache-Control'] = 'private, no-cache';
+            }
         } catch (HttpError $e) {
             $res = $this->json($e->status, ['error' => $e->getMessage()]);
         } catch (ValidatorException $e) {
@@ -81,11 +93,46 @@ final class Server
             if ($method === 'OPTIONS') {
                 $res['headers'] += [
                     'Access-Control-Allow-Methods' => 'GET, POST, DELETE, OPTIONS',
-                    'Access-Control-Allow-Headers' => 'Content-Type, Authorization, Accept',
+                    'Access-Control-Allow-Headers' => 'Content-Type, Authorization, Accept, Freedback-Key',
                 ];
             }
         }
         return $res;
+    }
+
+    /**
+     * What a request asks for: 'publish', 'read', or null if it is open to all
+     * (ADR 0027). Anything unrecognized counts as reading, so that a route added
+     * later is closed until someone decides otherwise.
+     */
+    private function accessNeeded(string $method, string $path): ?string
+    {
+        return match (true) {
+            $method === 'OPTIONS' => null,
+            $method === 'DELETE' => null, // the author's signature is the proof
+            \in_array($path, ['', '/', '/.well-known/freedback'], true) => null,
+            $method === 'POST' && $path === '/annotations/' => 'publish',
+            default => 'read',
+        };
+    }
+
+    private function requireKey(?string $access, string $sent): void
+    {
+        $keys = match ($access) {
+            'publish' => $this->appKeys,
+            'read' => $this->readKeys,
+            null => [],
+        };
+        if ($keys === []) {
+            return;
+        }
+        $known = false;
+        foreach ($keys as $key) {
+            $known = hash_equals($key, $sent) || $known;
+        }
+        if (!$known) {
+            throw new HttpError(401, $access === 'publish' ? 'publishing here needs an app key' : 'reading here needs a read key');
+        }
     }
 
     private function route(string $method, array $req): array
@@ -151,6 +198,10 @@ final class Server
         ];
         if ($this->defaultLicense !== null) {
             $body['license'] = $this->defaultLicense;
+        }
+        $restricted = array_keys(array_filter(['publish' => $this->appKeys, 'read' => $this->readKeys]));
+        if ($restricted !== []) {
+            $body['keyRequired'] = $restricted;
         }
         return $this->json(200, $body);
     }

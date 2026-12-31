@@ -25,6 +25,12 @@ return [
     // 'https://creativecommons.org/licenses/by/4.0/'
     'default_license' => '',
 
+    // Optional keys for a private server (README, "A private server"). When a list
+    // is not empty, publishing or reading needs one of its keys:
+    // 'my-app' => 'a-long-random-key',
+    'app_keys' => [],
+    'read_keys' => [],
+
     // Optional tokens for apps that publish on behalf of their users:
     // 'a-long-random-token' => ['app-id', 'user-id'],
     'oauth_tokens' => [],

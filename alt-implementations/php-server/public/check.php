@@ -55,6 +55,8 @@ try {
 }
 
 report(strpos($config->baseUrl, 'https://') === 0, "base_url uses https ({$config->baseUrl})", 'turn on HTTPS for this site, then fix base_url');
+echo 'NOTE  publishing: ' . ($config->appKeys ? 'needs an app key (' . implode(', ', array_keys($config->appKeys)) . ')' : 'open to anyone') . "\n";
+echo 'NOTE  reading: ' . ($config->readKeys ? 'needs a read key (' . implode(', ', array_keys($config->readKeys)) . ')' : 'open to anyone') . "\n";
 if (!$cli) {
     $expected = parse_url($config->baseUrl, PHP_URL_HOST) . parse_url($config->baseUrl, PHP_URL_PATH) . '/check.php';
     $actual = preg_replace('/:\d+$/', '', $_SERVER['HTTP_HOST']) . strtok($_SERVER['REQUEST_URI'], '?');
