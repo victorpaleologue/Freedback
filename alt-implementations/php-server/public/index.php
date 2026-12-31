@@ -12,13 +12,13 @@ require __DIR__ . '/../vendor/autoload.php';
 use Freedback\Config;
 use Freedback\Http\Server;
 use Freedback\Storage\MySqlStore;
-use Freedback\Validation\Sidecar;
+use Freedback\Validation\Validator;
 
 try {
     $config = Config::load(dirname(__DIR__));
     $server = new Server(
         MySqlStore::connect($config->dsn, $config->dbUser, $config->dbPassword),
-        new Sidecar($config->sidecar),
+        Validator::default(),
         $config->baseUrl,
         $config->oauthTokens,
         cacheMaxAge: $config->cacheMaxAge,

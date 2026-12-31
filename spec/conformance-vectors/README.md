@@ -51,6 +51,28 @@ For every `<case>.json`:
    same `shacl_conforms` verdict (the `invalid_*` cases exist specifically to
    pin *rejection* behavior, not just acceptance).
 
+## Ingest verdicts
+
+`ingest/cases.json` pins what comes before all of the above: how a submitted
+document is normalized (ADR 0007, ADR 0011) and validated. Each entry has a
+`case` name, the `input` exactly as submitted, and the `verdict` of Rust:
+
+- `{"annotation", "conforms", "violations"}`: read, then judged by the shapes;
+- `{"annotation", "error"}`: an annotation, but one that cannot be processed;
+- `{"error"}`: not an annotation.
+
+An implementation MUST give the same verdict, with the same `annotation` and the
+same `violations` in the same order. The wording of an `error` is free.
+
+To record the verdicts again, after adding an input or changing the shapes:
+
+```
+jq '[.[].input]' spec/conformance-vectors/ingest/cases.json |
+  cargo run -p freedback-protocol --features jsonld --example shacl_sidecar > verdicts.json
+jq -c --slurpfile v verdicts.json 'to_entries[] | .value + {verdict: $v[0][.key]}' \
+  spec/conformance-vectors/ingest/cases.json | jq -s . > cases.json
+```
+
 ## Cases
 
 - `comment`, `tag`, `issue`, `reply` — the four `oa:TextualBody` purposes.

@@ -10,8 +10,8 @@ use Freedback\Model\Annotation;
 use Freedback\Model\Context;
 use Freedback\Storage\MySqlStore;
 use Freedback\Storage\TombstonedException;
-use Freedback\Validation\Sidecar;
-use Freedback\Validation\SidecarException;
+use Freedback\Validation\Validator;
+use Freedback\Validation\ValidatorException;
 
 /**
  * A certified, non-reference feedback-server equivalent (CLAUDE.md
@@ -28,7 +28,7 @@ use Freedback\Validation\SidecarException;
  */
 final class Server
 {
-    public const VERSION = '0.1.0';
+    public const VERSION = '0.2.0';
 
     /** Same cap as the Rust server (axum's default body limit). */
     private const MAX_BODY_BYTES = 2 * 1024 * 1024;
@@ -43,7 +43,7 @@ final class Server
     /** @param array<string,array{0:string,1:string}> $oauthTokens token => [app_id, user_id] */
     public function __construct(
         private readonly MySqlStore $store,
-        private readonly Sidecar $sidecar,
+        private readonly Validator $validator,
         private readonly string $baseUrl,
         private readonly array $oauthTokens = [],
         private readonly int $defaultPageSize = 50,
@@ -64,7 +64,7 @@ final class Server
             $res = $this->route($method === 'HEAD' ? 'GET' : $method, $req);
         } catch (HttpError $e) {
             $res = $this->json($e->status, ['error' => $e->getMessage()]);
-        } catch (SidecarException $e) {
+        } catch (ValidatorException $e) {
             // Our fault, not the author's: never report it as an invalid annotation.
             error_log('freedback: ' . $e->getMessage());
             $res = $this->json(503, ['error' => 'validation is unavailable on this server']);
@@ -158,16 +158,12 @@ final class Server
     private function postAnnotations(array $req): array
     {
         $oauthCreator = $this->oauthCreator($req['headers']);
-        $this->decode($req['body']); // reject malformed JSON before starting a process
-        $isBatch = ltrim($req['body'])[0] === '[';
-
-        $verdicts = $this->sidecar->check($req['body']);
-        if (!$isBatch) {
-            $verdicts = [$verdicts];
-        }
-        if ($verdicts === []) {
+        $doc = $this->decode($req['body'], objects: true);
+        $isBatch = \is_array($doc);
+        if ($doc === []) {
             throw new HttpError(400, 'empty submission');
         }
+        $verdicts = array_map([$this->validator, 'check'], $isBatch ? $doc : [$doc]);
         // As in the Rust server, a document that is not an annotation at all
         // fails the whole request; any later problem fails only its own item.
         foreach ($verdicts as $verdict) {
@@ -206,7 +202,7 @@ final class Server
     }
 
     /**
-     * Authorize and store one item, from the sidecar's verdict on it.
+     * Authorize and store one item, from the validator's verdict on it.
      *
      * @return array the stored annotation (it has an `id`), or a failure:
      *   `status`, `error` and, for a SHACL failure, `conformsTo` + `report`
@@ -475,11 +471,11 @@ final class Server
         return "urn:freedback:oauth:{$identity[0]}:{$identity[1]}";
     }
 
-    private function decode(string $body): mixed
+    private function decode(string $body, bool $objects = false): mixed
     {
         try {
             // 127 levels is what the Rust JSON parser accepts.
-            return json_decode($body, true, 127, JSON_THROW_ON_ERROR);
+            return json_decode($body, !$objects, 127, JSON_THROW_ON_ERROR);
         } catch (\JsonException) {
             throw new HttpError(400, 'invalid JSON body');
         }

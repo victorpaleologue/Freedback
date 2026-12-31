@@ -7,14 +7,14 @@ namespace Freedback\Tests;
 use Freedback\Client\Author;
 use Freedback\Http\Server;
 use Freedback\Storage\MySqlStore;
-use Freedback\Validation\Sidecar;
+use Freedback\Validation\Validator;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
 /**
  * End-to-end tests of the HTTP route logic via `Server::handle()` (plain
  * array in, plain array out — no real socket needed). Uses the real MySQL
- * store and the real SHACL sidecar, and reuses the signed annotations from
+ * store and the real SHACL validator, and reuses the signed annotations from
  * /spec/conformance-vectors/ as request bodies so these tests exercise the
  * exact same bytes the Rust reference implementation produced.
  */
@@ -39,13 +39,7 @@ final class ServerTest extends TestCase
         $this->pdo->exec('DELETE FROM annotations');
         $this->pdo->exec('DELETE FROM tombstones');
 
-        $sidecar = getenv('FREEDBACK_SHACL_SIDECAR')
-            ?: dirname(__DIR__, 3) . '/target/debug/examples/shacl_sidecar';
-        if (!is_file($sidecar)) {
-            self::markTestSkipped("Sidecar not built at {$sidecar}");
-        }
-
-        $this->server = new Server($store, new Sidecar($sidecar), 'http://test.local');
+        $this->server = new Server($store, Validator::default(), 'http://test.local');
     }
 
     private function vector(string $case): array
@@ -207,7 +201,7 @@ final class ServerTest extends TestCase
     public function testBrokenValidatorIsNotBlamedOnTheClient(): void
     {
         $store = (new \ReflectionProperty($this->server, 'store'))->getValue($this->server);
-        $server = new Server($store, new Sidecar('/nonexistent'), 'http://test.local');
+        $server = new Server($store, new Validator('/nonexistent'), 'http://test.local');
         $previous = ini_set('error_log', '/dev/null');
         $res = $server->handle($this->req('POST', '/annotations/', body: json_encode($this->vector('comment')['annotation'])));
         ini_set('error_log', (string) $previous);

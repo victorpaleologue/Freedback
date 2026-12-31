@@ -108,9 +108,12 @@ PHP host specifically needs them.
 Requirements before this is documented as supported (not just "exists"):
 
 - **Validation stays in SHACL** (invariant 3 still applies). PHP MUST
-  validate against the real `ontology/shapes.ttl` via an actual SHACL engine
-  (sidecar process / shared validation service) — no hand-rolled
-  re-implementation of shape semantics in PHP.
+  validate against the real `ontology/shapes.ttl` with a SHACL interpreter,
+  which may be written in PHP (ADR 0026). No Freedback rule (a bound, a
+  required field…) may be written in PHP, and a constraint the interpreter
+  does not know MUST be an error, not ignored.
+- **PHP alone is enough.** The server MUST NOT need to start a program or call
+  another service: hosts that forbid `proc_open` are the ones it is for.
 - **Ownership semantics match invariant 4.** Signed edits supersede by
   `(issuer, target)` (newest wins); signed deletes actually erase and leave
   only a content-free tombstone (`dedup_id` + proof), per ADR 0021. PHP MUST

@@ -1,14 +1,14 @@
-//! Ingest sidecar: JSON-LD normalization + SHACL validation over stdin/stdout.
+//! Ingest oracle: JSON-LD normalization + SHACL validation over stdin/stdout.
 //!
-//! Lets a non-Rust server (see `CLAUDE.md` §"Alternate implementations")
-//! delegate to the reference implementation the two ingest steps it must not
-//! re-implement:
+//! Records the reference verdicts that other implementations must reproduce
+//! (`spec/conformance-vectors/ingest/`, see its README). It covers the two ingest
+//! steps where they could drift apart:
 //!
 //! 1. **Normalization** — equivalent JSON-LD serializations must collapse to one
 //!    model *before* the dedup id and signature are computed (ADR 0007).
 //! 2. **Validation** — it lives entirely in `ontology/shapes.ttl` (INVARIANT 3).
 //!
-//! Reads one annotation, or an array of them (one process per batch), and
+//! Reads one annotation, or an array of them (all in one run), and
 //! writes one verdict, or an array of verdicts in the same order:
 //!
 //! * `{"annotation": {…normalized…}, "conforms": bool, "violations": […]}`

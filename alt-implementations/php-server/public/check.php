@@ -86,13 +86,13 @@ try {
 
 try {
     $author = new Freedback\Client\Author();
-    $sidecar = new Freedback\Validation\Sidecar($config->sidecar);
-    $good = $sidecar->check(json_encode($author->rating('https://example.com/', 4)));
-    $bad = $sidecar->check(json_encode($author->rating('https://example.com/', 9)));
-    report($good['conforms'] === true && $bad['conforms'] === false, 'validator', 'it runs but gives wrong answers: upload bin/freedback-sidecar again, in binary mode');
+    $validator = Freedback\Validation\Validator::default();
+    $good = $validator->check(json_decode(json_encode($author->rating('https://example.com/', 4))));
+    $bad = $validator->check(json_decode(json_encode($author->rating('https://example.com/', 9))));
+    report($good['conforms'] === true && $bad['conforms'] === false, 'validator', 'it gives wrong answers: upload the whole package again');
     report(Freedback\Identity\Verifier::verifyAnnotation($good['annotation']), 'signatures', 'please report this, with your PHP and OpenSSL versions: ' . OPENSSL_VERSION_TEXT);
 } catch (Throwable $e) {
-    report(false, 'validator', $e->getMessage() . ' (this machine: ' . php_uname('s') . ' ' . php_uname('m') . ', the validator needs Linux x86_64)');
+    report(false, 'validator', $e->getMessage());
 }
 
 echo $failed ? "\n$failed problem(s) to fix.\n" : "\nEverything is in order.\n";
