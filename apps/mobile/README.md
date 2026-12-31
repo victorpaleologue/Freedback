@@ -85,7 +85,7 @@ tauri dev            # or: cargo build -p freedback-app && ../target/debug/freed
 ### Native UX suite
 
 ```sh
-sudo apt-get install -y webkit2gtk-driver xvfb
+sudo apt-get install -y webkitgtk-webdriver xvfb   # webkit2gtk-driver before Ubuntu 26.04
 cargo install tauri-driver --locked
 cargo build -p freedback-app --manifest-path apps/mobile/Cargo.toml
 cargo build -p freedback-feedback-server            # repo root
