@@ -28,7 +28,7 @@ use Freedback\Validation\ValidatorException;
  */
 final class Server
 {
-    public const VERSION = '0.3.0';
+    public const VERSION = '0.3.1';
 
     /** Same cap as the Rust server (axum's default body limit). */
     private const MAX_BODY_BYTES = 2 * 1024 * 1024;

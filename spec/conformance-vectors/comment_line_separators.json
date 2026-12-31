@@ -1,0 +1,35 @@
+{
+  "annotation": {
+    "@context": [
+      "http://www.w3.org/ns/anno.jsonld",
+      "https://freedback.net/ns/context.jsonld"
+    ],
+    "body": [
+      {
+        "format": "text/plain",
+        "purpose": "commenting",
+        "type": "TextualBody",
+        "value": "line paragraph end"
+      }
+    ],
+    "conformsTo": "https://freedback.net/profile/1",
+    "created": "2026-06-21T10:00:00Z",
+    "creator": {
+      "id": "urn:freedback:key:acb1d2c50859ae6fbac6d762739bbce205e4c0ae3d02e8effb385e22b9bd6192"
+    },
+    "motivation": "commenting",
+    "signature": {
+      "alg": "ES256",
+      "kid": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEqxy2KS6DRgTSa3Na9x55l2/kqclM\nLyP39aOP1p/kaX56vypR18vPokfygxIJ05000YUSwO8297t6IbSqXd99tA==\n-----END PUBLIC KEY-----\n",
+      "sig": "objj8s3BxA6lg9C5_W2PiA_0ppMIY466DPJsvjwHo0m1ws_mfULFOg1ZgAxSivCO92qyhxL8xFksSbv46efT4g"
+    },
+    "target": "https://example.com/item/1",
+    "type": "Annotation"
+  },
+  "canonical_bytes_utf8": "{\"@context\":[\"http://www.w3.org/ns/anno.jsonld\",\"https://freedback.net/ns/context.jsonld\"],\"body\":[{\"format\":\"text/plain\",\"purpose\":\"commenting\",\"type\":\"TextualBody\",\"value\":\"line paragraph end\"}],\"conformsTo\":\"https://freedback.net/profile/1\",\"created\":\"2026-06-21T10:00:00Z\",\"creator\":{\"id\":\"urn:freedback:key:acb1d2c50859ae6fbac6d762739bbce205e4c0ae3d02e8effb385e22b9bd6192\"},\"motivation\":\"commenting\",\"target\":\"https://example.com/item/1\",\"type\":\"Annotation\"}",
+  "case": "comment_line_separators",
+  "dedup_id": "59740f5346f62604f1859989eb169f3ab16763ba0db9cfdaf4ea1e566709c830",
+  "shacl_conforms": true,
+  "shacl_violations": [],
+  "signature_verifies": true
+}

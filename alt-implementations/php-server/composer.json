@@ -3,7 +3,7 @@
     "description": "Certified, non-reference PHP+MySQL Freedback feedback-server implementation for PHP-only hosts. See CLAUDE.md \u00a7\u201cAlternate implementations\u201d. Rust is the reference implementation; this exists for hosting reach only.",
     "type": "project",
     "license": "MIT",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "require": {
         "php": ">=8.1",
         "ext-openssl": "*",

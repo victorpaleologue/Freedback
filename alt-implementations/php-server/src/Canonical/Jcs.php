@@ -119,7 +119,8 @@ final class Jcs
 
     private static function encodeString(string $value): string
     {
-        $encoded = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        // Without the last flag, PHP escapes U+2028 and U+2029; RFC 8785 does not.
+        $encoded = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_LINE_TERMINATORS);
         if ($encoded === false) {
             throw new \InvalidArgumentException('failed to encode string (invalid UTF-8?)');
         }

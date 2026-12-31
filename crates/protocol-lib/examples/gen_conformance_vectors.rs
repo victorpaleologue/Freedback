@@ -41,6 +41,17 @@ fn main() {
 
     let mut cases: Vec<(&str, Annotation)> = vec![
         (
+            // JSON encoders like to escape these two; RFC 8785 keeps them as is.
+            "comment_line_separators",
+            Annotation::new(
+                Motivation::Commenting,
+                Target::Iri("https://example.com/item/1".to_string()),
+                vec![Body::Comment {
+                    value: "line\u{2028}paragraph\u{2029}end".to_string(),
+                }],
+            ),
+        ),
+        (
             "comment",
             Annotation::new(
                 Motivation::Commenting,

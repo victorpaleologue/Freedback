@@ -76,6 +76,8 @@ jq -c --slurpfile v verdicts.json 'to_entries[] | .value + {verdict: $v[0][.key]
 ## Cases
 
 - `comment`, `tag`, `issue`, `reply` — the four `oa:TextualBody` purposes.
+- `comment_line_separators` — U+2028 and U+2029, which many JSON encoders escape
+  and RFC 8785 does not.
 - `star_rating`, `scalar_rating_custom_scale`, `thumb_rating_up` — the three
   rating body types (the scalar case uses a non-default `0..=10` scale to
   exercise the `worst ≤ value ≤ best` cross-check, ADR 0009).

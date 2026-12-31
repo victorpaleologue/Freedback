@@ -33,7 +33,7 @@ Have these at hand:
 
 ## 1. Get the package
 
-You need `freedback-php-server-0.3.0.zip`. To build it from this repository,
+You need `freedback-php-server-0.3.1.zip`. To build it from this repository,
 run this on a computer with PHP, Composer and `zip`:
 
 ```sh
