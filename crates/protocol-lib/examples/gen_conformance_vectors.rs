@@ -15,7 +15,7 @@
 use std::fs;
 use std::path::Path;
 
-use freedback_protocol::model::{Annotation, Body, Creator, Motivation, Target};
+use freedback_protocol::model::{Annotation, Body, Creator, Facts, Motivation, Target};
 use freedback_protocol::{
     canonical_bytes, dedup_id, validate_annotation, verify_annotation, DeleteRequest, Identity,
 };
@@ -115,6 +115,41 @@ fn main() {
                 vec![Body::thumb(true)],
             ),
         ),
+        (
+            "issue_with_facts",
+            Annotation::new(
+                Motivation::Editing,
+                Target::Iri("https://example.com/apps/com.example.app".to_string()),
+                vec![
+                    Body::issue("The map stays empty.\nSame after a restart."),
+                    Body::Facts(
+                        environment("urn:uuid:3f0c8a52-6d1e-4b7a-9c35-2e8f41d7b601")
+                            .covering("2026-06-21T09:59:30Z")
+                            .with("com.example.report.trigger", "manual"),
+                    ),
+                ],
+            ),
+        ),
+        (
+            "crash_facts",
+            Annotation::new(
+                Motivation::Editing,
+                Target::Iri("https://example.com/apps/com.example.app".to_string()),
+                vec![Body::Facts(
+                    environment("urn:uuid:9b2d6e10-4c7f-4d08-8a21-70f5c3e9ab12")
+                        .covering("2026-06-20T18:12:07Z")
+                        .with("com.example.report.trigger", "crash")
+                        .with("event.name", "app.crash")
+                        .with("exception.type", "java.lang.IllegalStateException")
+                        .with(
+                            "exception.stacktrace",
+                            "java.lang.IllegalStateException\n\tat com.example.app.Map.draw(Map.kt:42)\n\
+                             Caused by: java.io.IOException\n\tat com.example.app.Tiles.read(Tiles.kt:7)\n",
+                        )
+                        .with("thread.name", "main"),
+                )],
+            ),
+        ),
     ];
 
     for (name, ann) in cases.iter_mut() {
@@ -191,6 +226,19 @@ fn main() {
         cases.len() + invalid_cases.len() + 2,
         out_dir.display()
     );
+}
+
+/// Where a report comes from, under OpenTelemetry attribute names (ADR 0028).
+fn environment(id: &str) -> Facts {
+    Facts::new(id)
+        .with("service.version", "1.2.0")
+        .with("app.build_id", "120")
+        .with("os.name", "Android")
+        .with("os.version", "15")
+        .with("android.os.api_level", "35")
+        .with("device.manufacturer", "Example")
+        .with("device.model.identifier", "EX-1")
+        .with("host.arch", "arm64")
 }
 
 fn emit_annotation_vector(out_dir: &Path, name: &str, ann: &mut Annotation, identity: &Identity) {

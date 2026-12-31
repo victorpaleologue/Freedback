@@ -135,11 +135,13 @@ final class MySqlStore
             );
         }
 
-        // edit_key = (issuer, target); target is already fixed by WHERE, so
-        // group by issuer alone. Keep the max (iat, dedup_id) per group.
+        // Only ratings replace each other (ADR 0029), per (issuer, target). The
+        // target is already fixed by WHERE, so group them by issuer alone, and
+        // keep the max (iat, dedup_id). The rest is alone in its group.
         $latest = [];
         foreach ($rows as $r) {
-            $key = $r['issuer'];
+            $isRating = (self::decode($r['body'])['motivation'] ?? null) === 'assessing';
+            $key = $isRating ? "by {$r['issuer']}" : "only {$r['dedup_id']}";
             $r['iat'] = (int) $r['iat'];
             if (
                 !isset($latest[$key])

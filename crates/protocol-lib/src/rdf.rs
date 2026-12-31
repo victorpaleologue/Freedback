@@ -10,7 +10,7 @@
 //! mapping and `ontology/context.jsonld` must change together.
 
 use crate::context::{DCTERMS, FREEDBACK, OA, SCHEMA};
-use crate::model::{Annotation, Body, Motivation, Selector, Target};
+use crate::model::{Annotation, Body, Facts, Motivation, Selector, Target};
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const RDF_VALUE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#value";
@@ -132,6 +132,34 @@ fn write_body(w: &mut Writer, b: &str, body: &Body) {
             w.string_literal(b, RDF_VALUE, value);
             w.iri_obj(b, &iri(OA, "hasPurpose"), &iri(OA, "replying"));
         }
+        Body::Facts(facts) => write_facts(w, b, facts),
+    }
+}
+
+/// Facts (ADR 0028). As for `rights`, an id that is not an IRI is still
+/// represented, here by a blank node, for `sh:nodeKind sh:IRI` to refuse.
+fn write_facts(w: &mut Writer, b: &str, facts: &Facts) {
+    w.type_(b, &iri(OA, "SpecificResource"));
+    w.iri_obj(b, &iri(OA, "hasPurpose"), &iri(OA, "describing"));
+    let source = match &facts.id {
+        Some(id) if is_absolute_iri(id) => id.clone(),
+        _ => format!("{b}source"),
+    };
+    if source.starts_with("_:") {
+        w.bnode_obj(b, &iri(OA, "hasSource"), &source);
+    } else {
+        w.iri_obj(b, &iri(OA, "hasSource"), &source);
+    }
+    w.type_(&source, &iri(SCHEMA, "Dataset"));
+    if let Some(when) = &facts.covers {
+        w.string_literal(&source, &iri(SCHEMA, "temporalCoverage"), when);
+    }
+    for (i, fact) in facts.items.iter().enumerate() {
+        let node = format!("{b}fact{i}");
+        w.bnode_obj(&source, &iri(SCHEMA, "variableMeasured"), &node);
+        w.type_(&node, &iri(SCHEMA, "PropertyValue"));
+        w.string_literal(&node, &iri(SCHEMA, "propertyID"), &fact.property);
+        w.string_literal(&node, &iri(SCHEMA, "value"), &fact.value);
     }
 }
 

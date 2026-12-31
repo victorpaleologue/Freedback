@@ -2,6 +2,7 @@
 
 - **Status:** accepted (amends ADR 0002 and ADR 0003; rewrites invariant 4's
   edit/delete clause)
+- **Amended by:** ADR 0029 (only ratings supersede)
 - **Date:** 2026-07-05
 
 ## Context

@@ -170,6 +170,8 @@ pub fn aggregate(target: &str, annotations: &[Annotation]) -> FeedbackView {
                 // subject, so a subject query never returns them; ignored here.
                 // Threaded discussion is a widget feature, not in the app yet.
                 Body::Reply { .. } => {}
+                // Facts (ADR 0028) are for whoever fixes the target.
+                Body::Facts(_) => {}
             }
         }
     }

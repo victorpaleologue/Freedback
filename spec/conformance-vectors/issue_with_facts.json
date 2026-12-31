@@ -1,0 +1,91 @@
+{
+  "annotation": {
+    "@context": [
+      "http://www.w3.org/ns/anno.jsonld",
+      "https://freedback.net/ns/context.jsonld"
+    ],
+    "body": [
+      {
+        "format": "text/plain",
+        "purpose": "editing",
+        "type": "TextualBody",
+        "value": "The map stays empty.\nSame after a restart."
+      },
+      {
+        "purpose": "describing",
+        "source": {
+          "id": "urn:uuid:3f0c8a52-6d1e-4b7a-9c35-2e8f41d7b601",
+          "schema:temporalCoverage": "2026-06-21T09:59:30Z",
+          "schema:variableMeasured": [
+            {
+              "schema:propertyID": "service.version",
+              "schema:value": "1.2.0",
+              "type": "schema:PropertyValue"
+            },
+            {
+              "schema:propertyID": "app.build_id",
+              "schema:value": "120",
+              "type": "schema:PropertyValue"
+            },
+            {
+              "schema:propertyID": "os.name",
+              "schema:value": "Android",
+              "type": "schema:PropertyValue"
+            },
+            {
+              "schema:propertyID": "os.version",
+              "schema:value": "15",
+              "type": "schema:PropertyValue"
+            },
+            {
+              "schema:propertyID": "android.os.api_level",
+              "schema:value": "35",
+              "type": "schema:PropertyValue"
+            },
+            {
+              "schema:propertyID": "device.manufacturer",
+              "schema:value": "Example",
+              "type": "schema:PropertyValue"
+            },
+            {
+              "schema:propertyID": "device.model.identifier",
+              "schema:value": "EX-1",
+              "type": "schema:PropertyValue"
+            },
+            {
+              "schema:propertyID": "host.arch",
+              "schema:value": "arm64",
+              "type": "schema:PropertyValue"
+            },
+            {
+              "schema:propertyID": "com.example.report.trigger",
+              "schema:value": "manual",
+              "type": "schema:PropertyValue"
+            }
+          ],
+          "type": "schema:Dataset"
+        },
+        "type": "SpecificResource"
+      }
+    ],
+    "conformsTo": "https://freedback.net/profile/1",
+    "created": "2026-06-21T10:00:00Z",
+    "creator": {
+      "id": "urn:freedback:key:acb1d2c50859ae6fbac6d762739bbce205e4c0ae3d02e8effb385e22b9bd6192"
+    },
+    "motivation": "editing",
+    "signature": {
+      "alg": "ES256",
+      "kid": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEqxy2KS6DRgTSa3Na9x55l2/kqclM\nLyP39aOP1p/kaX56vypR18vPokfygxIJ05000YUSwO8297t6IbSqXd99tA==\n-----END PUBLIC KEY-----\n",
+      "sig": "HL_gBBBy8lMLnTsjs7y8oxxRdUTB1dWkR6kU7eBsEGr4yEcHEzCONq6MbJ7j0Nk-GXBebiDvzK6srrUn5mnq7g"
+    },
+    "target": "https://example.com/apps/com.example.app",
+    "type": "Annotation"
+  },
+  "canonical_bytes_utf8": "{\"@context\":[\"http://www.w3.org/ns/anno.jsonld\",\"https://freedback.net/ns/context.jsonld\"],\"body\":[{\"format\":\"text/plain\",\"purpose\":\"editing\",\"type\":\"TextualBody\",\"value\":\"The map stays empty.\\nSame after a restart.\"},{\"purpose\":\"describing\",\"source\":{\"id\":\"urn:uuid:3f0c8a52-6d1e-4b7a-9c35-2e8f41d7b601\",\"schema:temporalCoverage\":\"2026-06-21T09:59:30Z\",\"schema:variableMeasured\":[{\"schema:propertyID\":\"service.version\",\"schema:value\":\"1.2.0\",\"type\":\"schema:PropertyValue\"},{\"schema:propertyID\":\"app.build_id\",\"schema:value\":\"120\",\"type\":\"schema:PropertyValue\"},{\"schema:propertyID\":\"os.name\",\"schema:value\":\"Android\",\"type\":\"schema:PropertyValue\"},{\"schema:propertyID\":\"os.version\",\"schema:value\":\"15\",\"type\":\"schema:PropertyValue\"},{\"schema:propertyID\":\"android.os.api_level\",\"schema:value\":\"35\",\"type\":\"schema:PropertyValue\"},{\"schema:propertyID\":\"device.manufacturer\",\"schema:value\":\"Example\",\"type\":\"schema:PropertyValue\"},{\"schema:propertyID\":\"device.model.identifier\",\"schema:value\":\"EX-1\",\"type\":\"schema:PropertyValue\"},{\"schema:propertyID\":\"host.arch\",\"schema:value\":\"arm64\",\"type\":\"schema:PropertyValue\"},{\"schema:propertyID\":\"com.example.report.trigger\",\"schema:value\":\"manual\",\"type\":\"schema:PropertyValue\"}],\"type\":\"schema:Dataset\"},\"type\":\"SpecificResource\"}],\"conformsTo\":\"https://freedback.net/profile/1\",\"created\":\"2026-06-21T10:00:00Z\",\"creator\":{\"id\":\"urn:freedback:key:acb1d2c50859ae6fbac6d762739bbce205e4c0ae3d02e8effb385e22b9bd6192\"},\"motivation\":\"editing\",\"target\":\"https://example.com/apps/com.example.app\",\"type\":\"Annotation\"}",
+  "case": "issue_with_facts",
+  "dedup_id": "0427731fa5a59953f12c59a2ee21ff65d822d9b8978b4c690a633ba3cfb9a7c7",
+  "shacl_conforms": true,
+  "shacl_violations": [],
+  "signature_verifies": true
+}

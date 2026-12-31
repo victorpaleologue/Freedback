@@ -47,8 +47,8 @@ mobile app (Tauri 2 + Rust, Android-first).
 - **Self-signed P-256** — the public key (PEM) is the portable issuer id. Every
   annotation carries a detached ES256 signature over its RFC 8785 canonical
   bytes. This identity **federates**: any server can verify it with no shared
-  secret. It is also the **ownership credential**: signed edits supersede
-  (`(issuer, target)`, newest wins), and signed deletes actually erase — the
+  secret. It is also the **ownership credential**: signed edits of ratings
+  supersede (`(issuer, target)`, newest wins, ADR 0029), and signed deletes actually erase — the
   author's right to be forgotten (ADR 0021). Only a content-free tombstone
   remains, so caches learn to forget and the id cannot be re-ingested.
 - **App-managed OAuth** — keyed by `(app_id, user_id)`. Creates a
@@ -67,7 +67,7 @@ read:   GET /annotations/?target=&page=  → FeedbackStore::query
         → JSON-LD frame/compact to pinned @context → OrderedCollectionPage
 
 sync:   GET /sync?target=&gt_iat=&latest_edits_only=true
-        → only items with iat > cursor, edit-chains collapsed to latest
+        → only items with iat > cursor, ratings collapsed to the latest per author
 
 delete: DELETE /annotations/{dedup_id} + author proof
         (ES256 over JCS of {"type":"Delete","annotation":id,"created":ts}
@@ -103,6 +103,10 @@ The non-obvious decisions are written up as ADRs in [`docs/adr/`](./adr):
 - [0023 — The issue / problem-report feedback type](./adr/0023-issue-feedback-type.md)
 - [0024 — Replies & threaded discussion via `oa:replying`](./adr/0024-replies-threading.md)
 - [0025 — A signed annotation's creator is its signing key](./adr/0025-creator-is-the-signing-key.md)
+- [0026 — The PHP server validates in PHP](./adr/0026-php-server-validates-in-php.md)
+- [0027 — Access keys for private servers](./adr/0027-access-keys.md)
+- [0028 — Facts about the circumstances of a report](./adr/0028-facts-about-the-circumstances.md)
+- [0029 — Only ratings replace each other](./adr/0029-only-ratings-replace-each-other.md)
 
 See [`roadmap.md`](./roadmap.md) for milestones and the issue map, and
 [`attributions.md`](./attributions.md) for harvested-code provenance.

@@ -54,7 +54,8 @@ in-memory backend); SQLite durable mock (`sqlite` feature, #23). Put/query/dedup
 sync semantics.
 - **Depends on:** M1
 - **Acceptance:** put is idempotent by dedup id; `query` pages; `sync(gt_iat)`
-  returns strictly newer; `latest_edits_only` collapses per (issuer, target). ✅
+  returns strictly newer; `latest_edits_only` collapses ratings per (issuer, target)
+  (ADR 0029). ✅
   (shared `conformance::run` suite; all three backends green. SQLite mock added
   in #23, ADR 0016.)
 

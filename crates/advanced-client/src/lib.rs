@@ -128,7 +128,37 @@ impl LocalStore {
             w.open_table(TOMBSTONE_CURSORS).map_err(db_err)?;
         }
         w.commit().map_err(db_err)?;
-        Ok(Self { db })
+        let store = Self { db };
+        store.refresh_supersession()?;
+        Ok(store)
+    }
+
+    /// Stores written before ADR 0029 may hold comments marked as superseded,
+    /// or ratings superseded by a comment. Bring them up to the current rule.
+    fn refresh_supersession(&self) -> Result<()> {
+        let mut groups: std::collections::HashMap<_, Vec<Record>> = Default::default();
+        for r in self.records()? {
+            let alone = (!r.annotation.is_replaceable()).then(|| r.dedup_id.clone());
+            let key = (r.issuer.clone(), r.target.clone(), alone);
+            groups.entry(key).or_default().push(r);
+        }
+        let updates: Vec<Record> = groups
+            .into_values()
+            .flat_map(supersession_updates)
+            .collect();
+        if updates.is_empty() {
+            return Ok(());
+        }
+        let w = self.db.begin_write().map_err(db_err)?;
+        {
+            let mut table = w.open_table(ANNS).map_err(db_err)?;
+            for r in updates {
+                table
+                    .insert(r.dedup_id.as_str(), serde_json::to_string(&r)?.as_str())
+                    .map_err(db_err)?;
+            }
+        }
+        w.commit().map_err(db_err)
     }
 
     /// Insert an annotation if unseen; maintain edit-supersession. Returns true
@@ -166,7 +196,7 @@ impl LocalStore {
                 created = true;
             }
 
-            if created {
+            if created && record.annotation.is_replaceable() {
                 // Recompute supersession for this (issuer, target) group.
                 let group = group_of(&table, &record.issuer, &record.target)?;
                 for r in supersession_updates(group) {
@@ -202,6 +232,7 @@ impl LocalStore {
             };
             removed = prev.is_some();
             if let Some(r) = prev {
+                // Removing what no edit replaces leaves this group unchanged.
                 table.remove(dedup_id).map_err(db_err)?;
                 // The erased record may have been the live edit: recompute the
                 // (issuer, target) group so its predecessor becomes live again.
@@ -321,7 +352,7 @@ fn cursor_key(server: &str, target: &str) -> String {
     format!("{server}\n{target}")
 }
 
-/// Collect every record of one `(issuer, target)` edit group.
+/// Collect every rating of one `(issuer, target)` edit group (ADR 0029).
 fn group_of<T>(table: &T, issuer: &str, target: &str) -> Result<Vec<Record>>
 where
     T: ReadableTable<&'static str, &'static str>,
@@ -330,7 +361,7 @@ where
     for item in table.iter().map_err(db_err)? {
         let (_k, v) = item.map_err(db_err)?;
         let r: Record = serde_json::from_str(v.value())?;
-        if r.issuer == issuer && r.target == target {
+        if r.issuer == issuer && r.target == target && r.annotation.is_replaceable() {
             group.push(r);
         }
     }
@@ -644,6 +675,44 @@ mod tests {
         assert_eq!(live[0].iat, 200);
         // Both rows exist; the predecessor is marked superseded.
         assert_eq!(store.records().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn only_ratings_supersede() {
+        let store = LocalStore::in_memory().unwrap();
+        let issue = |created: &str, text: &str| {
+            Annotation::new(
+                Motivation::Editing,
+                Target::Iri("t".into()),
+                vec![Body::issue(text)],
+            )
+            .with_creator(Creator::new("k1"))
+            .with_created(created)
+        };
+        let rating = ann("t", "k1", "1970-01-01T00:01:40Z", 3.0);
+        store.upsert(&rating).unwrap();
+        store.upsert(&issue("1970-01-01T00:02:00Z", "a")).unwrap();
+        store.upsert(&issue("1970-01-01T00:03:00Z", "b")).unwrap();
+        assert_eq!(store.live_by_target("t").unwrap().len(), 3);
+
+        // A store from before the rule: everything but the last is superseded.
+        let w = store.db.begin_write().unwrap();
+        {
+            let mut table = w.open_table(ANNS).unwrap();
+            for mut r in store.records().unwrap() {
+                r.superseded_by = Some("x".into());
+                table
+                    .insert(
+                        r.dedup_id.as_str(),
+                        serde_json::to_string(&r).unwrap().as_str(),
+                    )
+                    .unwrap();
+            }
+        }
+        w.commit().unwrap();
+        assert!(store.live_by_target("t").unwrap().is_empty());
+        store.refresh_supersession().unwrap();
+        assert_eq!(store.live_by_target("t").unwrap().len(), 3);
     }
 
     #[test]

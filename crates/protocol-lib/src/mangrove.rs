@@ -153,6 +153,9 @@ pub fn annotation_to_review(ann: &Annotation, iss_pem: &str) -> Result<Value> {
             // exports as the review's `opinion` (lossy: the thread structure,
             // which lives in the reply's target, is not represented).
             Body::Reply { value } => opinion = Some(value.clone()),
+            // Facts (ADR 0028) are for whoever fixes the target; a Mangrove
+            // review has no field for them.
+            Body::Facts(_) => {}
             // A tag has no Mangrove equivalent field; fold it into images as a
             // labelled marker so it is not silently dropped (round-trips via
             // metadata is lossy, so we keep tags in `metadata.tags`).
