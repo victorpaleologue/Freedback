@@ -35,5 +35,6 @@
   "shacl_conforms": false,
   "shacl_violations": [
     "scalar ratingValue must be <= bestRating (within the declared scale)"
-  ]
+  ],
+  "signature_verifies": true
 }

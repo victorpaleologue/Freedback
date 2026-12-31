@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 use axum::http::HeaderMap;
-use freedback_protocol::{verify_annotation, Annotation, Creator};
+use freedback_protocol::{verify_annotation, Annotation, Creator, Error};
 
 use crate::error::ApiError;
 
@@ -86,8 +86,17 @@ pub fn authorize_one_self_signed(ann: &Annotation) -> Result<Authz, ApiError> {
             "no bearer token and annotation is unsigned",
         ));
     }
-    verify_annotation(ann).map_err(|_| ApiError::unauthorized("signature verification failed"))?;
+    verify_annotation(ann).map_err(|e| signature_error(e, "signature verification failed"))?;
     Ok(Authz::SelfSigned)
+}
+
+/// The response to a signed document that failed verification: `403` when it was
+/// signed by a key other than its stated creator's (ADR 0025), else `401`.
+pub fn signature_error(err: Error, unauthorized_msg: impl Into<String>) -> ApiError {
+    match err {
+        Error::CreatorMismatch => ApiError::forbidden(err.to_string()),
+        _ => ApiError::unauthorized(unauthorized_msg),
+    }
 }
 
 /// Authorize a batch of annotations. OAuth bearer takes precedence; otherwise

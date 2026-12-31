@@ -30,5 +30,6 @@
   "case": "comment",
   "dedup_id": "7c90ac88eea98c85cb38d8b963f3a22583fb793c96305eb24d9d4f2d7f84eae1",
   "shacl_conforms": true,
-  "shacl_violations": []
+  "shacl_violations": [],
+  "signature_verifies": true
 }

@@ -222,6 +222,8 @@ final class Server
             return ['status' => 401, 'error' => 'no bearer token and annotation is unsigned'];
         } elseif (!Verifier::verifyAnnotation($ann)) {
             return ['status' => 401, 'error' => 'signature verification failed'];
+        } elseif (!Verifier::isByStatedCreator($ann)) {
+            return ['status' => 403, 'error' => "the signing key is not the annotation's creator"];
         }
 
         if (isset($verdict['error'])) {

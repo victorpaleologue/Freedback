@@ -32,6 +32,16 @@ final class Verifier
         return Es256::verify($sig['kid'], $bytes, $sig['sig']);
     }
 
+    /**
+     * Whether an annotation, whose signature was already verified, is by the
+     * creator it states (ADR 0025). Stating none claims nothing, and passes.
+     */
+    public static function isByStatedCreator(array $annotation): bool
+    {
+        return !isset($annotation['creator'])
+            || $annotation['creator']['id'] === Issuer::idFromPem($annotation['signature']['kid']);
+    }
+
     /** Verify a `DeleteRequest` document's signature; returns the derived
      *  issuer id on success, null on failure (mirrors `verify_delete`'s
      *  `Result<String>`, flattened to an optional since PHP has no Result). */

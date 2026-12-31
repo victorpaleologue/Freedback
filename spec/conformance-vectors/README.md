@@ -26,6 +26,7 @@ Each `<case>.json` (except `delete.json`) has:
 | `annotation` | the full, signed annotation JSON-LD document |
 | `canonical_bytes_utf8` | the exact RFC 8785 JCS bytes (with `id`/`signature` stripped), as a UTF-8 string |
 | `dedup_id` | `lowercase_hex(SHA-256(canonical_bytes))` |
+| `signature_verifies` | whether the signature must be accepted; `false` only for `invalid_creator_mismatch` |
 | `shacl_conforms` / `shacl_violations` | the validator's verdict against `ontology/shapes.ttl` |
 
 `delete.json` has the same shape but for a `DeleteRequest` document instead
@@ -40,9 +41,12 @@ For every `<case>.json`:
 2. Hashing those bytes MUST yield `dedup_id`.
 3. Verifying `annotation.signature` against the canonical bytes (recomputed
    with `signature` set to absent first) MUST succeed, using the public key
-   embedded in `signature.kid`.
+   embedded in `signature.kid`. This is true of every case; `signature_verifies`
+   is the verdict once step 4 is taken into account.
 4. Deriving the issuer id from `signature.kid` (SHA-256 of the key's SPKI DER
    bytes, prefixed `urn:freedback:key:`) MUST equal `annotation.creator.id`.
+   Where it does not (`invalid_creator_mismatch`), the annotation MUST be
+   refused, with `403` over HTTP (ADR 0025).
 5. Validating the annotation against `ontology/shapes.ttl` MUST produce the
    same `shacl_conforms` verdict (the `invalid_*` cases exist specifically to
    pin *rejection* behavior, not just acceptance).
@@ -58,6 +62,8 @@ For every `<case>.json`:
   `invalid_star_rating_out_of_default_range` — must be **rejected** by SHACL
   validation; included so a port's validator is checked on rejection, not
   only acceptance.
+- `invalid_creator_mismatch` — a valid signature by a key that is not the
+  creator's; must be **refused**, though it conforms to SHACL.
 
 This corpus does not yet cover: selectors (`TextQuoteSelector` /
 `TextPositionSelector`), batch submission, pagination, `/sync` edit-supersede

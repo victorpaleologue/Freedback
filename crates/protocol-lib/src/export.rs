@@ -13,7 +13,7 @@ use base64::Engine;
 use serde_json::{json, Value};
 
 use crate::error::{Error, Result};
-use crate::identity::{issuer_id_from_pem, verify_es256, Identity};
+use crate::identity::{check_creator, issuer_id_from_pem, verify_es256, Identity};
 use crate::jsonld::from_jsonld;
 use crate::model::{Annotation, Creator};
 
@@ -38,7 +38,8 @@ pub fn to_jwt(ann: &Annotation, identity: &Identity) -> Result<String> {
 
 /// Decode and verify an ES256 JWT, returning the normalized annotation.
 ///
-/// The issuer (`kid`) is stamped as the `creator` when the payload omits one.
+/// The issuer (`kid`) is stamped as the `creator` when the payload omits one; a
+/// payload naming anyone else is an [`Error::CreatorMismatch`] (ADR 0025).
 pub fn from_jwt(jwt: &str) -> Result<Annotation> {
     let parts: Vec<&str> = jwt.split('.').collect();
     if parts.len() != 3 {
@@ -66,6 +67,7 @@ pub fn from_jwt(jwt: &str) -> Result<Annotation> {
             .map_err(|e| Error::Crypto(format!("bad payload b64: {e}")))?,
     )?;
     let mut ann = from_jsonld(&payload)?;
+    check_creator(&ann, kid)?;
     if ann.creator.is_none() {
         ann.creator = Some(Creator::new(issuer_id_from_pem(kid)?));
     }

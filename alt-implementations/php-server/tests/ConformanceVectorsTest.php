@@ -72,16 +72,12 @@ final class ConformanceVectorsTest extends TestCase
     }
 
     /** @dataProvider annotationVectorProvider */
-    public function testIssuerIdMatchesCreator(string $case, array $vector): void
+    public function testCreatorVerdictMatches(string $case, array $vector): void
     {
-        $creatorId = $vector['annotation']['creator']['id'] ?? null;
-        if ($creatorId === null) {
-            self::markTestSkipped("case '{$case}' has no creator");
-        }
         self::assertSame(
-            $creatorId,
-            Issuer::idFromPem($vector['annotation']['signature']['kid']),
-            "issuer id derived from kid should match creator.id for case '{$case}'"
+            $vector['signature_verifies'],
+            Verifier::isByStatedCreator($vector['annotation']),
+            "wrong verdict on the creator for case '{$case}'"
         );
     }
 

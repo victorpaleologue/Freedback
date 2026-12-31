@@ -121,6 +121,8 @@ $r = http('POST', $annotations, $unsigned);
 check('refuses an unsigned annotation', $r['status'] === 401, $r);
 $r = http('POST', $annotations, ['created' => '2020-01-01T00:00:00Z'] + $old);
 check('refuses an altered annotation', $r['status'] === 401, $r);
+$r = http('POST', $annotations, $stranger->sign($author->rating($target, 1)));
+check('refuses an author posing as someone else', $r['status'] === 403, $r);
 $r = http('POST', $annotations, $author->rating($target, 9));
 check('refuses nine stars out of five', $r['status'] === 422 && ($r['json']['report']['conforms'] ?? null) === false, $r);
 $r = http('POST', $annotations, ['type' => 'Thing']);

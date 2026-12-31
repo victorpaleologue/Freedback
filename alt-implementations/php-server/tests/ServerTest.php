@@ -166,6 +166,18 @@ final class ServerTest extends TestCase
         self::assertSame(200, $this->server->handle($this->req('GET', "/annotations/{$id}"))['status']);
     }
 
+    public function testClaimingAnotherCreatorIsForbidden(): void
+    {
+        $forged = (new Author())->sign((new Author())->rating('https://example.com/', 1));
+        $single = $this->server->handle($this->req('POST', '/annotations/', body: json_encode($forged)));
+        self::assertSame(403, $single['status']);
+        $batch = $this->server->handle($this->req('POST', '/annotations/', body: json_encode([$forged])));
+        self::assertSame(403, json_decode($batch['body'], true)['results'][0]['status']);
+
+        unset($forged['creator']);
+        $this->publish((new Author())->sign($forged)); // anonymous claims nothing
+    }
+
     public function testErasureProofKeepsNoExtraContent(): void
     {
         $author = new Author();

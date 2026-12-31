@@ -1,0 +1,38 @@
+{
+  "annotation": {
+    "@context": [
+      "http://www.w3.org/ns/anno.jsonld",
+      "https://freedback.net/ns/context.jsonld"
+    ],
+    "body": [
+      {
+        "schema:bestRating": 5.0,
+        "schema:ratingValue": 1.0,
+        "schema:worstRating": 1.0,
+        "type": [
+          "freedback:StarRating",
+          "schema:Rating"
+        ]
+      }
+    ],
+    "conformsTo": "https://freedback.net/profile/1",
+    "created": "2026-06-21T10:00:00Z",
+    "creator": {
+      "id": "urn:freedback:key:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "motivation": "assessing",
+    "signature": {
+      "alg": "ES256",
+      "kid": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEqxy2KS6DRgTSa3Na9x55l2/kqclM\nLyP39aOP1p/kaX56vypR18vPokfygxIJ05000YUSwO8297t6IbSqXd99tA==\n-----END PUBLIC KEY-----\n",
+      "sig": "CJI0B4pw1yMNHIglfMRNywDQrhG4Kh4tfeoWGPhqeKkuwIiJPTddENhbGmpT8kngQ0hvsgw3nJQHp2YeCbv8WA"
+    },
+    "target": "https://example.com/item/1",
+    "type": "Annotation"
+  },
+  "canonical_bytes_utf8": "{\"@context\":[\"http://www.w3.org/ns/anno.jsonld\",\"https://freedback.net/ns/context.jsonld\"],\"body\":[{\"schema:bestRating\":5,\"schema:ratingValue\":1,\"schema:worstRating\":1,\"type\":[\"freedback:StarRating\",\"schema:Rating\"]}],\"conformsTo\":\"https://freedback.net/profile/1\",\"created\":\"2026-06-21T10:00:00Z\",\"creator\":{\"id\":\"urn:freedback:key:0000000000000000000000000000000000000000000000000000000000000000\"},\"motivation\":\"assessing\",\"target\":\"https://example.com/item/1\",\"type\":\"Annotation\"}",
+  "case": "invalid_creator_mismatch",
+  "dedup_id": "47ab3a443de4a66c9aba9bb68259d80ee8cdb0631a3e1814a9614c97d0be4360",
+  "shacl_conforms": true,
+  "shacl_violations": [],
+  "signature_verifies": false
+}

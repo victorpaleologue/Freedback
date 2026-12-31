@@ -36,6 +36,10 @@ pub enum Error {
     #[error("signature verification failed")]
     SignatureInvalid,
 
+    /// The signature is valid, but its key is not the stated creator's (ADR 0025).
+    #[error("the signing key is not the annotation's creator")]
+    CreatorMismatch,
+
     /// SHACL validation reported one or more violations.
     #[error("validation failed: {0}")]
     Validation(String),

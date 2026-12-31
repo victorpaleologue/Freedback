@@ -30,5 +30,6 @@
   "case": "tag",
   "dedup_id": "06610cae33ce2783049c321d00687647a0229ca104d77f0b4be2542c3dc73524",
   "shacl_conforms": true,
-  "shacl_violations": []
+  "shacl_violations": [],
+  "signature_verifies": true
 }

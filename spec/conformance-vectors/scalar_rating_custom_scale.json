@@ -33,5 +33,6 @@
   "case": "scalar_rating_custom_scale",
   "dedup_id": "f3f0fd242e87ec5493224b23cc09bd721ef72ad55c8a70f8d8a0525fe638b81b",
   "shacl_conforms": true,
-  "shacl_violations": []
+  "shacl_violations": [],
+  "signature_verifies": true
 }

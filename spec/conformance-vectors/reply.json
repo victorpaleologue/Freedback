@@ -30,5 +30,6 @@
   "case": "reply",
   "dedup_id": "1df85ccfd63c160efe3e197e0e94d1be4f99dc8561cbbda5eed4f028036056ec",
   "shacl_conforms": true,
-  "shacl_violations": []
+  "shacl_violations": [],
+  "signature_verifies": true
 }

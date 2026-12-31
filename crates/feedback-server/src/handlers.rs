@@ -331,8 +331,10 @@ pub async fn submit(
     State(state): State<AppState>,
     Path(jwt): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let mut ann = freedback_protocol::from_jwt(&jwt)
-        .map_err(|e| ApiError::unauthorized(format!("invalid JWT: {e}")))?;
+    let mut ann = freedback_protocol::from_jwt(&jwt).map_err(|e| {
+        let msg = format!("invalid JWT: {e}");
+        crate::auth::signature_error(e, msg)
+    })?;
 
     ann.structural_check()?;
     let outcome = state.validator.validate(&ann)?;
@@ -367,8 +369,10 @@ pub async fn submit_mangrove(
     State(state): State<AppState>,
     Path(jwt): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let mut ann = freedback_protocol::from_mangrove_jwt(&jwt)
-        .map_err(|e| ApiError::unauthorized(format!("invalid Mangrove review JWT: {e}")))?;
+    let mut ann = freedback_protocol::from_mangrove_jwt(&jwt).map_err(|e| {
+        let msg = format!("invalid Mangrove review JWT: {e}");
+        crate::auth::signature_error(e, msg)
+    })?;
 
     ann.structural_check()?;
     let outcome = state.validator.validate(&ann)?;

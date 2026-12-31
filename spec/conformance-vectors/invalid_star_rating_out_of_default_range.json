@@ -35,5 +35,6 @@
   "shacl_conforms": false,
   "shacl_violations": [
     "star ratingValue must be a number in [1,5]"
-  ]
+  ],
+  "signature_verifies": true
 }

@@ -11,29 +11,23 @@ namespace Freedback\Identity;
  */
 final class Issuer
 {
-    public static function idFromPem(string $publicKeyPem): string
-    {
-        return 'urn:freedback:key:' . hash('sha256', self::spkiDerFromPem($publicKeyPem));
-    }
+    /** SPKI DER header of an uncompressed P-256 public key, up to its x and y. */
+    private const P256_SPKI_PREFIX = '3059301306072a8648ce3d020106082a8648ce3d03010703420004';
 
     /**
-     * A PEM block is just base64 of the DER bytes wrapped in header/footer
-     * lines — stripping the armor and decoding recovers the exact SPKI DER
-     * the Rust side hashes, with no re-encoding step to introduce drift.
+     * The key is re-encoded before hashing, as in Rust: one key can be written
+     * in several ways (compressed or not) but must have a single id.
      */
-    public static function spkiDerFromPem(string $pem): string
+    public static function idFromPem(string $publicKeyPem): string
     {
-        $b64 = '';
-        foreach (preg_split('/\r?\n/', trim($pem)) ?: [] as $line) {
-            if ($line === '' || str_starts_with($line, '-----')) {
-                continue;
-            }
-            $b64 .= $line;
+        $key = openssl_pkey_get_public($publicKeyPem);
+        $ec = $key === false ? [] : (openssl_pkey_get_details($key)['ec'] ?? []);
+        if (($ec['curve_name'] ?? null) !== 'prime256v1') {
+            throw new \InvalidArgumentException('not a P-256 public key');
         }
-        $der = base64_decode($b64, true);
-        if ($der === false) {
-            throw new \InvalidArgumentException('invalid PEM: not valid base64');
-        }
-        return $der;
+        $der = hex2bin(self::P256_SPKI_PREFIX)
+            . str_pad($ec['x'], 32, "\0", STR_PAD_LEFT)
+            . str_pad($ec['y'], 32, "\0", STR_PAD_LEFT);
+        return 'urn:freedback:key:' . hash('sha256', $der);
     }
 }

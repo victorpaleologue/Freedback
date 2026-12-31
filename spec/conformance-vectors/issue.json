@@ -30,5 +30,6 @@
   "case": "issue",
   "dedup_id": "5caaf257ec2604aa98b31f6109b7e45cb103b314b29b4c158fbafa2851988d83",
   "shacl_conforms": true,
-  "shacl_violations": []
+  "shacl_violations": [],
+  "signature_verifies": true
 }

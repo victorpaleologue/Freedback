@@ -67,8 +67,10 @@ final class Author
         ]);
     }
 
-    private function sign(array $doc): array
+    /** Sign a document as it is, even one that names someone else as creator. */
+    public function sign(array $doc): array
     {
+        unset($doc['signature']);
         $doc['signature'] = [
             'alg' => 'ES256',
             'kid' => $this->publicKeyPem,

@@ -972,3 +972,64 @@ async fn item_options_and_cors_advertise_delete() {
     let allow = headers.get("allow").unwrap().to_str().unwrap();
     assert!(allow.contains("DELETE"), "item Allow gains DELETE: {allow}");
 }
+
+/// Nobody can publish under someone else's identity (ADR 0025): on every signed
+/// path, a stated creator must be the identity of the signing key.
+#[tokio::test]
+async fn claiming_another_creator_is_forbidden() {
+    use freedback_protocol::{to_jwt, to_mangrove_jwt, Creator};
+
+    let app = app();
+    let victim = Identity::generate();
+    let forger = Identity::generate();
+    let rating = |stars: f64, created: &str| {
+        Annotation::new(
+            Motivation::Assessing,
+            Target::Iri("https://example.com/forged".into()),
+            vec![FbBody::star(stars)],
+        )
+        .with_created(created)
+        .with_creator(Creator::new(victim.issuer_id().unwrap()))
+    };
+
+    let mut real = rating(5.0, "2026-06-21T10:00:00Z");
+    victim.sign_annotation(&mut real).unwrap();
+    let real = serde_json::to_value(&real).unwrap();
+    let (status, _h, _b) = send(&app, "POST", "/annotations/", None, Some(real.clone())).await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // Newer, so it would supersede the victim's rating in /sync.
+    let mut forged = rating(1.0, "2026-06-21T11:00:00Z");
+    let jwt = to_jwt(&forged, &forger).unwrap();
+    let mangrove = to_mangrove_jwt(&forged, &forger).unwrap();
+    forger.sign_annotation(&mut forged).unwrap();
+    let forged = serde_json::to_value(&forged).unwrap();
+
+    let (status, _h, body) = send(&app, "POST", "/annotations/", None, Some(forged.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+
+    let batch = serde_json::json!([real, forged]);
+    let (status, _h, body) = send(&app, "POST", "/annotations/", None, Some(batch)).await;
+    assert_eq!(status, StatusCode::MULTI_STATUS);
+    assert_eq!(body["results"][0]["status"], 201);
+    assert_eq!(body["results"][1]["status"], 403);
+
+    for path in [
+        format!("/submit/{jwt}"),
+        format!("/submit/mangrove/{mangrove}"),
+    ] {
+        let (status, _h, body) = send(&app, "PUT", &path, None, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {body}");
+    }
+
+    let (_s, _h, body) = send(
+        &app,
+        "GET",
+        "/sync?target=https%3A%2F%2Fexample.com%2Fforged",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(body.as_array().unwrap().len(), 1);
+    assert_eq!(body[0]["body"][0]["schema:ratingValue"], 5.0);
+}

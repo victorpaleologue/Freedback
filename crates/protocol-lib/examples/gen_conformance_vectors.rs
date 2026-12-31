@@ -16,7 +16,9 @@ use std::fs;
 use std::path::Path;
 
 use freedback_protocol::model::{Annotation, Body, Creator, Motivation, Target};
-use freedback_protocol::{canonical_bytes, dedup_id, validate_annotation, DeleteRequest, Identity};
+use freedback_protocol::{
+    canonical_bytes, dedup_id, validate_annotation, verify_annotation, DeleteRequest, Identity,
+};
 
 /// Fixed PKCS#8 P-256 private key, generated once via `Identity::generate()`
 /// and frozen here. Do not regenerate — every pinned vector depends on it.
@@ -159,9 +161,23 @@ fn main() {
         emit_annotation_vector(&out_dir, name, ann, &identity);
     }
 
+    // Cryptographically sound, but signed by a key that is not the creator's:
+    // the signature must be refused (ADR 0025).
+    let mut forged = Annotation::new(
+        Motivation::Assessing,
+        Target::Iri("https://example.com/item/1".to_string()),
+        vec![Body::star(1.0)],
+    )
+    .with_created(FIXED_CREATED)
+    .with_creator(Creator::new(format!(
+        "urn:freedback:key:{}",
+        "0".repeat(64)
+    )));
+    emit_annotation_vector(&out_dir, "invalid_creator_mismatch", &mut forged, &identity);
+
     println!(
         "wrote {} conformance vectors to {}",
-        cases.len() + invalid_cases.len() + 1,
+        cases.len() + invalid_cases.len() + 2,
         out_dir.display()
     );
 }
@@ -182,6 +198,7 @@ fn emit_annotation_vector(out_dir: &Path, name: &str, ann: &mut Annotation, iden
         "annotation": signed_json,
         "canonical_bytes_utf8": String::from_utf8(bytes).expect("canonical bytes are UTF-8"),
         "dedup_id": id,
+        "signature_verifies": verify_annotation(ann).is_ok(),
         "shacl_conforms": outcome.conforms,
         "shacl_violations": outcome.violations,
     });

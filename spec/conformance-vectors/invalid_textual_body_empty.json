@@ -32,5 +32,6 @@
   "shacl_conforms": false,
   "shacl_violations": [
     "a textual body must carry a non-empty rdf:value string"
-  ]
+  ],
+  "signature_verifies": true
 }

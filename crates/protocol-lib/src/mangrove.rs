@@ -38,7 +38,7 @@ use base64::Engine;
 use serde_json::{json, Map, Value};
 
 use crate::error::{Error, Result};
-use crate::identity::{issuer_id_from_pem, verify_es256, Identity};
+use crate::identity::{check_creator, issuer_id_from_pem, verify_es256, Identity};
 use crate::model::{Annotation, Body, Creator, Motivation, Target};
 
 /// The Mangrove `rating` scale: integers `0..=100`. We expose the bounds so the
@@ -72,7 +72,8 @@ pub fn to_mangrove_jwt(ann: &Annotation, identity: &Identity) -> Result<String> 
 ///
 /// Verifies the ES256 signature over `header.payload` against the `kid`, then
 /// maps the Mangrove claims to the annotation model. The issuer (`kid`) is
-/// stamped as `creator` (Mangrove's `iss`).
+/// stamped as `creator` (Mangrove's `iss`); an `iss` naming anyone else is an
+/// [`Error::CreatorMismatch`] (ADR 0025).
 pub fn from_mangrove_jwt(jwt: &str) -> Result<Annotation> {
     let parts: Vec<&str> = jwt.split('.').collect();
     if parts.len() != 3 {
@@ -98,7 +99,9 @@ pub fn from_mangrove_jwt(jwt: &str) -> Result<Annotation> {
         &B64.decode(p)
             .map_err(|e| Error::Crypto(format!("bad payload b64: {e}")))?,
     )?;
-    review_to_annotation(&payload, kid)
+    let ann = review_to_annotation(&payload, kid)?;
+    check_creator(&ann, kid)?;
+    Ok(ann)
 }
 
 // --- annotation → Mangrove review -----------------------------------------

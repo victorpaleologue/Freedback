@@ -33,5 +33,6 @@
   "case": "thumb_rating_up",
   "dedup_id": "baac947d8373a36de5c59c6b91ae348ff708a40b274efabe8c564663898e899b",
   "shacl_conforms": true,
-  "shacl_violations": []
+  "shacl_violations": [],
+  "signature_verifies": true
 }
