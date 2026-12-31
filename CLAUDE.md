@@ -15,6 +15,8 @@ Freedback is a federated, open feedback protocol whose native wire format is
    `rdfs:subClassOf schema:Rating`; their motivation specializes `oa:assessing`
    via `skos:broader`. Only `freedback:ThumbRating` is net-new vocabulary.
    Comments/tags reuse `oa:TextualBody` + `oa:commenting` / `oa:tagging`.
+   Facts (versions, phone model…) reuse `schema:Dataset` + `oa:describing`
+   (ADR 0028).
 3. **Validation lives ENTIRELY in SHACL** (datatype, bounds, required, reject) —
    `ontology/shapes.ttl`. NEVER put validation in OWL/RDFS (open-world,
    monotonic, infer-only). Pin the profile via `dcterms:conformsTo`.
@@ -23,10 +25,11 @@ Freedback is a federated, open feedback protocol whose native wire format is
    which **federates at query time**. (b) App-managed OAuth identity keyed by
    composite `(app_id, user_id)` which creates **local-authority silos** and does
    **not** federate. The creating identity OWNS the annotation: signed **edits**
-   supersede (`(issuer, target)`, newest wins) and signed **deletes** actually
-   erase — right to be forgotten, ADR 0021. The server keeps only a content-free
-   tombstone (`dedup_id` + proof) so caches/sync propagate the erasure and the
-   id cannot be re-ingested. Readers and caches are never owners.
+   of ratings supersede (`(issuer, target)`, newest wins; the rest stands until
+   erased, ADR 0029) and signed **deletes** actually erase — right to be
+   forgotten, ADR 0021. The server keeps only a content-free tombstone
+   (`dedup_id` + proof) so caches/sync propagate the erasure and the id cannot be
+   re-ingested. Readers and caches are never owners.
 5. **Everything in Rust except the web widgets and the Firefox extension** (JS).
    Rust targets native + WASM. WASM = **wasm32-unknown-unknown in a browser
    only** (wasm-bindgen / browser fetch). NOT wasm32-wasi, NOT server-side WASM.
@@ -114,9 +117,10 @@ Requirements before this is documented as supported (not just "exists"):
   does not know MUST be an error, not ignored.
 - **PHP alone is enough.** The server MUST NOT need to start a program or call
   another service: hosts that forbid `proc_open` are the ones it is for.
-- **Ownership semantics match invariant 4.** Signed edits supersede by
-  `(issuer, target)` (newest wins); signed deletes actually erase and leave
-  only a content-free tombstone (`dedup_id` + proof), per ADR 0021. PHP MUST
+- **Ownership semantics match invariant 4.** Signed edits of ratings
+  supersede by `(issuer, target)` (newest wins, ADR 0029); signed deletes
+  actually erase and leave only a content-free tombstone (`dedup_id` + proof),
+  per ADR 0021. PHP MUST
   NOT retain erased content past the tombstone, and MUST reject re-ingestion
   of a tombstoned `dedup_id`.
 - **Golden fixture vectors.** A language-neutral corpus (annotation in →

@@ -110,7 +110,8 @@ pub trait FeedbackStore: Send + Sync {
 
     /// Incremental cursor read (Mangrove `getReviews` model): annotations with
     /// `iat > gt_iat`. When `latest_edits_only`, collapse edit chains to the
-    /// latest annotation per `(issuer, target)`.
+    /// latest rating per `(issuer, target)`; other feedback is never replaced
+    /// (ADR 0029).
     async fn sync(
         &self,
         target: &str,
@@ -227,9 +228,14 @@ impl Record {
         })
     }
 
-    /// The grouping key used to collapse edit chains.
+    /// The grouping key used to collapse edit chains. What no edit replaces
+    /// (ADR 0029) is alone in its group.
     pub(crate) fn edit_key(&self) -> (String, String) {
-        (self.issuer.clone(), self.target.clone())
+        if self.ann.is_replaceable() {
+            (self.issuer.clone(), self.target.clone())
+        } else {
+            (self.dedup_id.clone(), String::new())
+        }
     }
 }
 
@@ -247,8 +253,8 @@ pub(crate) fn order_tombstones(tombstones: &mut [Tombstone]) {
     });
 }
 
-/// Collapse to the latest record per `(issuer, target)` (highest `iat`, then
-/// highest dedup id for a deterministic tiebreak).
+/// Collapse ratings to the latest per `(issuer, target)` (highest `iat`, then
+/// highest dedup id for a deterministic tiebreak). The rest is kept as it is.
 pub(crate) fn latest_edits(records: Vec<Record>) -> Vec<Record> {
     use std::collections::HashMap;
     let mut latest: HashMap<(String, String), Record> = HashMap::new();

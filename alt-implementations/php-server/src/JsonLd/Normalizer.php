@@ -130,7 +130,51 @@ final class Normalizer
                 'purpose' => \in_array($purpose, ['tagging', 'editing', 'replying'], true) ? $purpose : 'commenting',
             ];
         }
-        throw InvalidAnnotation::outOfBounds('unrecognized body type');
+        return self::facts($v, $types) ?? throw InvalidAnnotation::outOfBounds('unrecognized body type');
+    }
+
+    /**
+     * A `SpecificResource` that describes the target with a `schema:Dataset`
+     * (ADR 0028); null if the body is something else. Missing or non-text parts
+     * become empty text, which the shapes refuse.
+     */
+    private static function facts(\stdClass $body, array $types): ?array
+    {
+        $source = self::get($body, 'source', 'oa:hasSource', 'hasSource');
+        if (
+            !\in_array('SpecificResource', $types, true)
+            || self::local(self::string($body, 'purpose', 'oa:hasPurpose', 'hasPurpose') ?? '') !== 'describing'
+            || !$source instanceof \stdClass
+            || !\in_array('Dataset', self::types($source), true)
+        ) {
+            return null;
+        }
+
+        [$found, $items] = self::find($source, 'schema:variableMeasured', 'variableMeasured');
+        $items = $found ? (\is_array($items) ? $items : [$items]) : [];
+        return [
+            'type' => 'SpecificResource',
+            'purpose' => 'describing',
+            'source' => array_filter([
+                'id' => self::string($source, 'id', '@id'),
+                'type' => 'schema:Dataset',
+                'schema:temporalCoverage' => self::string($source, 'schema:temporalCoverage', 'temporalCoverage'),
+                'schema:variableMeasured' => array_map([self::class, 'fact'], $items),
+            ], static fn (mixed $v): bool => $v !== null),
+        ];
+    }
+
+    private static function fact(mixed $v): array
+    {
+        if (!$v instanceof \stdClass || !\in_array('PropertyValue', self::types($v), true)) {
+            throw InvalidAnnotation::outOfBounds('a fact must be a schema:PropertyValue');
+        }
+        return [
+            'type' => 'schema:PropertyValue',
+            'schema:propertyID' => self::string($v, 'schema:propertyID', 'propertyID') ?? '',
+            // Not plain `value`: that term is rdf:value.
+            'schema:value' => self::string($v, 'schema:value') ?? '',
+        ];
     }
 
     private static function rating(string $type, float $value, float $worst, float $best): array

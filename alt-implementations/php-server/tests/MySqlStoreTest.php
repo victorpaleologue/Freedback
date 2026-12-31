@@ -112,8 +112,8 @@ final class MySqlStoreTest extends TestCase
     public function testSyncLatestEditsOnlyCollapsesByIssuer(): void
     {
         // Same (issuer, target) edit_key, two "edits" — newest (iat) wins.
-        $this->store->put('old', 't', 'issuer-1', 1, $this->ann('t', 'issuer-1', 1, 'first draft'));
-        $this->store->put('new', 't', 'issuer-1', 2, $this->ann('t', 'issuer-1', 2, 'revised'));
+        $this->store->put('old', 't', 'issuer-1', 1, ['motivation' => 'assessing'] + $this->ann('t', 'issuer-1', 1, 'first draft'));
+        $this->store->put('new', 't', 'issuer-1', 2, ['motivation' => 'assessing'] + $this->ann('t', 'issuer-1', 2, 'revised'));
         // A different issuer's own annotation on the same target must survive independently.
         $this->store->put('other', 't', 'issuer-2', 1, $this->ann('t', 'issuer-2', 1, 'unrelated'));
 
@@ -124,6 +124,19 @@ final class MySqlStoreTest extends TestCase
         self::assertContains('other', $ids);
         self::assertNotContains('old', $ids);
         self::assertCount(2, $collapsed);
+    }
+
+    public function testOnlyRatingsReplaceEachOther(): void
+    {
+        $rating = ['motivation' => 'assessing'] + $this->ann('t', 'i', 1);
+        $issue = ['motivation' => 'editing'] + $this->ann('t', 'i', 1);
+        $this->store->put('rating 1', 't', 'i', 1, $rating);
+        $this->store->put('rating 2', 't', 'i', 2, $rating);
+        $this->store->put('issue 1', 't', 'i', 3, $issue);
+        $this->store->put('issue 2', 't', 'i', 4, $issue);
+
+        $latest = array_column($this->store->sync('t', 0, true), 'dedup_id');
+        self::assertSame(['rating 2', 'issue 1', 'issue 2'], $latest);
     }
 
     public function testSyncRespectsGtIatCursor(): void

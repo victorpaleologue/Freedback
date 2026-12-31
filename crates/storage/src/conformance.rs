@@ -16,6 +16,7 @@ const TS100: &str = "1970-01-01T00:01:40Z";
 const TS120: &str = "1970-01-01T00:02:00Z";
 const TS150: &str = "1970-01-01T00:02:30Z";
 const TS200: &str = "1970-01-01T00:03:20Z";
+const TS300: &str = "1970-01-01T00:05:00Z";
 
 fn ann(
     target: &str,
@@ -120,6 +121,19 @@ pub async fn run<S: FeedbackStore>(store: &S) {
         .find(|a| a.creator.as_ref().unwrap().id == K1)
         .unwrap();
     assert_eq!(k1_latest.iat().unwrap(), 200);
+
+    // Only ratings replace each other (ADR 0029): two issues by K1, one of
+    // them newer than the rating, all stay in the collapsed view.
+    for (created, text) in [(TS150, "first"), (TS300, "second")] {
+        let issue = ann(T1, K1, created, Motivation::Editing, Body::issue(text));
+        store.put(&issue).await.unwrap();
+    }
+    let latest = store.sync(T1, 0, true).await.unwrap();
+    let k1 = latest
+        .iter()
+        .filter(|a| a.creator.as_ref().unwrap().id == K1)
+        .map(|a| a.iat().unwrap());
+    assert_eq!(k1.collect::<Vec<_>>(), vec![150, 200, 300]);
 }
 
 /// Right-to-erasure semantics every backend must share (ADR 0021):

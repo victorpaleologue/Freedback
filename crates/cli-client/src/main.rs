@@ -62,8 +62,8 @@ mod cli {
             /// Reuse (or create) a persistent identity instead of a fresh
             /// throwaway one — load the PKCS#8 PEM keypair from this file if
             /// it exists, otherwise generate one and save it here. Lets later
-            /// calls act as the SAME issuer: a newer `write` for the same
-            /// target supersedes the older one (edit), and `delete` erases a
+            /// calls act as the SAME issuer: a newer rating of the same target
+            /// supersedes the older one (edit, ADR 0029), and `delete` erases a
             /// post outright — it must be signed with the same key that wrote
             /// it (right to erasure, ADR 0021).
             #[arg(long)]

@@ -52,6 +52,10 @@ final class AnnotationGraph
                 $g->add($node, self::OA . 'hasPurpose', self::OA . $body['purpose']);
                 continue;
             }
+            if ($body['type'] === 'SpecificResource') {
+                self::addFacts($g, $node, $body['source']);
+                continue;
+            }
             foreach ($body['type'] as $class) {
                 $g->add($node, $type, strtr($class, self::PREFIXES));
             }
@@ -63,6 +67,31 @@ final class AnnotationGraph
             }
         }
         return $g;
+    }
+
+    /** An id that is not an IRI becomes a blank node, which the shapes refuse. */
+    private static function addFacts(Graph $g, string $node, array $facts): void
+    {
+        $type = Graph::RDF . 'type';
+        $schema = self::PREFIXES['schema:'];
+        $string = Graph::XSD . 'string';
+        $id = $facts['id'] ?? '';
+        $source = Iri::looksAbsolute($id) ? self::iri($id) : "{$node}source";
+
+        $g->add($node, $type, self::OA . 'SpecificResource');
+        $g->add($node, self::OA . 'hasPurpose', self::OA . 'describing');
+        $g->add($node, self::OA . 'hasSource', $source);
+        $g->add($source, $type, "{$schema}Dataset");
+        if (isset($facts['schema:temporalCoverage'])) {
+            $g->add($source, "{$schema}temporalCoverage", [$facts['schema:temporalCoverage'], $string]);
+        }
+        foreach ($facts['schema:variableMeasured'] as $i => $fact) {
+            $g->add($source, "{$schema}variableMeasured", "{$node}fact{$i}");
+            $g->add("{$node}fact{$i}", $type, "{$schema}PropertyValue");
+            foreach (['propertyID', 'value'] as $term) {
+                $g->add("{$node}fact{$i}", $schema . $term, [$fact["schema:{$term}"], $string]);
+            }
+        }
     }
 
     private static function iri(string $s): string

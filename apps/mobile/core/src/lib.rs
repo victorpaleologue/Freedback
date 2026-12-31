@@ -27,7 +27,7 @@ use std::sync::Mutex;
 use freedback_cli_client::{
     Client, ClientError, CollectionPoint, Dest, PublicationPoint, ReqwestTransport, Source,
 };
-use freedback_protocol::{Annotation, Creator, DeleteRequest, Target};
+use freedback_protocol::{Annotation, Creator, DeleteRequest, Motivation, Target};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -275,8 +275,8 @@ impl AppCore {
     }
 
     /// Aggregate over the server's `/sync` latest-edits view: edit chains
-    /// collapse per `(issuer, target)`, newest wins — an update REPLACES its
-    /// predecessor here (ADR 0021 supersession semantics).
+    /// collapse per `(issuer, target)`, newest wins — an updated rating REPLACES
+    /// its predecessor here (ADR 0029).
     pub async fn get_feedback_latest(&self, target: &str) -> Result<FeedbackView> {
         let server = self.settings().server_url;
         let point = CollectionPoint::from_server(&server);
@@ -345,9 +345,9 @@ impl AppCore {
         Ok(self.journal.list()?)
     }
 
-    /// Update a journal entry by supersession: publish a NEW annotation with
-    /// the same key + target (newest wins per `(issuer, target)`) and mark the
-    /// old row superseded.
+    /// Update a journal entry: publish a NEW annotation with the same key +
+    /// target and mark the old row superseded. For ratings the newest wins per
+    /// `(issuer, target)`; other kinds are erased once replaced (ADR 0029).
     pub async fn update_entry(
         &self,
         dedup_id: &str,
@@ -376,9 +376,16 @@ impl AppCore {
                 status: "deleted",
             });
         }
+        let old_is_rating = matches!(old.kind.as_str(), "stars" | "thumb");
+        let new_is_rating = contribution.motivation() == Motivation::Assessing;
         let new = self
             .publish_at(&old.target, contribution, license, created)
             .await?;
+        // A newer rating replaces the older one by itself. Anything else would
+        // stay beside its new version, so erase it (ADR 0029).
+        if !(old_is_rating && new_is_rating) && matches!(old.status, EntryStatus::Active) {
+            self.erase_entry_at(dedup_id, created).await?;
+        }
         self.journal.mark_superseded(dedup_id, &new.dedup_id)?;
         Ok(new)
     }

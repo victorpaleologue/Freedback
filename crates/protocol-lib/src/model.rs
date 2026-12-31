@@ -152,6 +152,86 @@ pub enum Body {
     /// the `oa:replying` motivation; still an ordinary `oa:TextualBody` — zero
     /// new vocabulary.
     Reply { value: String },
+    /// An `oa:SpecificResource` with `oa:describing` purpose around a
+    /// `schema:Dataset` — machine-readable facts about the target, such as the
+    /// app version and phone model of a problem report (ADR 0028).
+    Facts(Facts),
+}
+
+/// Named facts about the circumstances of a piece of feedback (ADR 0028): a
+/// `schema:Dataset` whose `schema:variableMeasured` are `schema:PropertyValue`s.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Facts {
+    /// The IRI of this set of facts, e.g. `urn:uuid:…` for one incident. The
+    /// shapes require it; it is optional here so that they can say so.
+    pub id: Option<String>,
+    /// `schema:temporalCoverage`: when the facts held (ISO 8601), which may be
+    /// long before the annotation was `created`.
+    pub covers: Option<String>,
+    /// The facts, in the author's order (which is signed).
+    pub items: Vec<Fact>,
+}
+
+/// One `schema:PropertyValue`. Both sides are text: numbers would bring
+/// formatting differences into the signed bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fact {
+    /// `schema:propertyID`, preferably an OpenTelemetry attribute name.
+    pub property: String,
+    /// `schema:value`.
+    pub value: String,
+}
+
+impl Facts {
+    /// Facts under an IRI, with no items yet.
+    pub fn new(id: impl Into<String>) -> Self {
+        Self {
+            id: Some(id.into()),
+            ..Self::default()
+        }
+    }
+    /// Set when the facts held (ISO 8601) and return self.
+    pub fn covering(mut self, when: impl Into<String>) -> Self {
+        self.covers = Some(when.into());
+        self
+    }
+    /// Add one fact and return self.
+    pub fn with(mut self, property: impl Into<String>, value: impl Into<String>) -> Self {
+        self.items.push(Fact {
+            property: property.into(),
+            value: value.into(),
+        });
+        self
+    }
+
+    fn to_wire(&self) -> serde_json::Value {
+        let items: Vec<_> = self
+            .items
+            .iter()
+            .map(|f| {
+                serde_json::json!({
+                    "type": "schema:PropertyValue",
+                    "schema:propertyID": f.property,
+                    "schema:value": f.value,
+                })
+            })
+            .collect();
+        let mut source = serde_json::json!({
+            "type": "schema:Dataset",
+            "schema:variableMeasured": items,
+        });
+        if let Some(id) = &self.id {
+            source["id"] = id.as_str().into();
+        }
+        if let Some(when) = &self.covers {
+            source["schema:temporalCoverage"] = when.as_str().into();
+        }
+        serde_json::json!({
+            "type": "SpecificResource",
+            "purpose": "describing",
+            "source": source,
+        })
+    }
 }
 
 impl Body {
@@ -297,6 +377,7 @@ impl Serialize for Body {
                 format: Some("text/plain".into()),
                 purpose: Some("replying".into()),
             },
+            Body::Facts(facts) => return facts.to_wire().serialize(ser),
         };
         wire.serialize(ser)
     }
@@ -304,8 +385,12 @@ impl Serialize for Body {
 
 impl<'de> Deserialize<'de> for Body {
     fn deserialize<D: serde::Deserializer<'de>>(de: D) -> std::result::Result<Self, D::Error> {
-        let w = BodyWire::deserialize(de)?;
         use serde::de::Error as _;
+        let v = serde_json::Value::deserialize(de)?;
+        if let Some(facts) = v.as_object().and_then(crate::jsonld::parse_facts) {
+            return facts.map(Body::Facts).map_err(D::Error::custom);
+        }
+        let w: BodyWire = serde_json::from_value(v).map_err(D::Error::custom)?;
         if w.type_.contains("freedback:StarRating") {
             Ok(Body::StarRating {
                 value: w.rating_value.unwrap_or_default(),
@@ -439,6 +524,14 @@ impl Annotation {
             time::OffsetDateTime::parse(created, &time::format_description::well_known::Rfc3339)
                 .ok()?;
         Some(parsed.unix_timestamp())
+    }
+
+    /// Whether a newer statement by the same author about the same target
+    /// replaces this one (INVARIANT 4, ADR 0029). True of assessments only: a
+    /// person has one current opinion of a thing, but may well report two
+    /// problems with it. Anything else is changed by erasing and republishing.
+    pub fn is_replaceable(&self) -> bool {
+        self.motivation == Motivation::Assessing
     }
 
     /// Minimal structural sanity check. NOT a substitute for SHACL validation;

@@ -399,6 +399,46 @@ async fn update_supersedes_and_the_sync_view_shows_only_the_latest() {
 }
 
 #[tokio::test]
+async fn updating_a_comment_erases_the_old_text_and_keeps_the_rating() {
+    let server = spawn_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let core = core_at(dir.path(), &server);
+    let comment = |text: &str| Contribution::Comment { text: text.into() };
+
+    core.publish_at(TARGET, Contribution::Stars { value: 4.0 }, None, T1)
+        .await
+        .unwrap();
+    let first = core
+        .publish_at(TARGET, comment("typo"), None, T1)
+        .await
+        .unwrap();
+    let second = core
+        .update_entry_at(&first.dedup_id, comment("fixed"), None, T2)
+        .await
+        .unwrap();
+
+    // Both views agree (ADR 0029): one comment, and the rating beside it.
+    for view in [
+        core.get_feedback(TARGET).await.unwrap(),
+        core.get_feedback_latest(TARGET).await.unwrap(),
+    ] {
+        assert_eq!(view.star_count, 1);
+        assert_eq!(view.comments.len(), 1);
+        assert_eq!(view.comments[0].text, "fixed");
+    }
+    let row = |id: &str| {
+        let journal = core.my_feedback().unwrap();
+        journal.into_iter().find(|e| e.dedup_id == id).unwrap()
+    };
+    assert_eq!(
+        row(&first.dedup_id).status,
+        EntryStatus::Superseded {
+            by: second.dedup_id.clone()
+        }
+    );
+}
+
+#[tokio::test]
 async fn updating_an_unknown_or_deleted_entry_errors_cleanly() {
     let server = spawn_server().await;
     let dir = tempfile::tempdir().unwrap();

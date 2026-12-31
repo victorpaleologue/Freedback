@@ -47,13 +47,37 @@ final class Author
         ], $time);
     }
 
+    /**
+     * A signed problem report, with facts about its circumstances (ADR 0028).
+     *
+     * @param array<string,string> $facts property => value
+     */
+    public function report(string $target, string $text, string $factsId, array $facts, ?int $time = null): array
+    {
+        $note = ['type' => 'TextualBody', 'value' => $text, 'format' => 'text/plain', 'purpose' => 'editing'];
+        $items = [];
+        foreach ($facts as $property => $value) {
+            $items[] = ['type' => 'schema:PropertyValue', 'schema:propertyID' => $property, 'schema:value' => $value];
+        }
+        return $this->annotation($target, 'editing', $note, $time, [
+            'type' => 'SpecificResource',
+            'purpose' => 'describing',
+            'source' => [
+                'id' => $factsId,
+                'type' => 'schema:Dataset',
+                'schema:temporalCoverage' => self::rfc3339($time ?? time()),
+                'schema:variableMeasured' => $items,
+            ],
+        ]);
+    }
+
     /** A signed request to erase one of this author's annotations. */
     public function delete(string $dedupId): array
     {
         return $this->sign(['type' => 'Delete', 'annotation' => $dedupId, 'created' => self::rfc3339(time())]);
     }
 
-    private function annotation(string $target, string $motivation, array $body, ?int $time): array
+    private function annotation(string $target, string $motivation, array $body, ?int $time, array ...$more): array
     {
         return $this->sign([
             '@context' => Context::CONTEXT,
@@ -62,7 +86,7 @@ final class Author
             'creator' => ['id' => Issuer::idFromPem($this->publicKeyPem)],
             'created' => self::rfc3339($time ?? time()),
             'target' => $target,
-            'body' => [$body],
+            'body' => [$body, ...$more],
             'conformsTo' => Context::PROFILE_URL,
         ]);
     }

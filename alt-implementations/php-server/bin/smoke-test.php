@@ -164,6 +164,8 @@ $r = http('POST', $annotations, $stranger->sign($author->rating($target, 1)));
 check('refuses an author posing as someone else', $r['status'] === 403, $r);
 $r = http('POST', $annotations, $author->rating($target, 9));
 check('refuses nine stars out of five', $r['status'] === 422 && ($r['json']['report']['conforms'] ?? null) === false, $r);
+$r = http('POST', $annotations, $author->report($target, 'broken', 'not an IRI', ['os.version' => '15']));
+check('refuses facts without a proper id', $r['status'] === 422, $r);
 $r = http('POST', $annotations, ['type' => 'Thing']);
 check('refuses something that is not an annotation', $r['status'] === 400, $r);
 $r = http('POST', $annotations, $old, ['Authorization: Bearer not-a-real-token']);
@@ -174,13 +176,17 @@ $new = $author->rating($target, 5, $now);
 $newId = DedupId::compute($new);
 $comment = $stranger->comment($target, "Ça marche ! / \"quotes\" \u{1F600}\n", $now - 30);
 $commentId = DedupId::compute($comment);
-$r = http('POST', $annotations, [$new, $unsigned, $comment]);
-check('stores the valid items of a batch', $r['status'] === 207 && array_column($r['json']['results'] ?? [], 'status') === [201, 401, 201], $r);
+$report = $author->report($target, 'broken', 'urn:uuid:3f0c8a52-6d1e-4b7a-9c35-2e8f41d7b601', ['os.version' => '15', 'exception.stacktrace' => "E\n\tat f"], $now + 1);
+$reportId = DedupId::compute($report);
+$r = http('POST', $annotations, [$new, $unsigned, $comment, $report]);
+check('stores the valid items of a batch', $r['status'] === 207 && array_column($r['json']['results'] ?? [], 'status') === [201, 401, 201, 201], $r);
+$r = http('GET', "{$annotations}{$reportId}");
+check('keeps the facts of a problem report', $r['status'] === 200 && array_diff_key($r['json'], ['id' => 0]) == $report, $r);
 $r = http('GET', "{$list}&page_size=2");
 check('splits results into pages', count($r['json']['items'] ?? []) === 2 && isset($r['json']['next']), $r);
 $r = http('GET', "{$base}/sync?target=" . rawurlencode($target));
 $ids = array_map(fn (array $a): string => basename($a['id']), is_array($r['json']) ? $r['json'] : []);
-check('sync gives only the latest edit by each author', $ids === [$commentId, $newId], $r);
+check('sync gives the latest rating by each author, and everything else', $ids === [$commentId, $newId, $reportId], $r);
 
 // --- Browsers
 $r = http('OPTIONS', $annotations, null, ['Origin: https://example.org', 'Access-Control-Request-Method: POST', 'Access-Control-Request-Headers: content-type']);
@@ -206,11 +212,11 @@ if ($token !== null) {
 $r = http('DELETE', "{$annotations}{$oldId}", $stranger->delete($oldId));
 check('refuses erasure by someone else', $r['status'] === 403, $r);
 $erased = [];
-foreach ([[$author, $oldId], [$author, $newId], [$stranger, $commentId]] as [$owner, $id]) {
+foreach ([[$author, $oldId], [$author, $newId], [$stranger, $commentId], [$author, $reportId]] as [$owner, $id]) {
     $r = http('DELETE', "{$annotations}{$id}", $owner->delete($id));
     $erased[] = $r['status'];
 }
-check('lets authors erase their annotations', $erased === [204, 204, 204], $r);
+check('lets authors erase their annotations', $erased === [204, 204, 204, 204], $r);
 $r = http('GET', "{$annotations}{$oldId}");
 check('says 410 Gone afterwards', $r['status'] === 410, $r);
 $r = http('POST', $annotations, $old);

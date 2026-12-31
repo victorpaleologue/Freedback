@@ -81,6 +81,8 @@ jq -c --slurpfile v verdicts.json 'to_entries[] | .value + {verdict: $v[0][.key]
 - `star_rating`, `scalar_rating_custom_scale`, `thumb_rating_up` — the three
   rating body types (the scalar case uses a non-default `0..=10` scale to
   exercise the `worst ≤ value ≤ best` cross-check, ADR 0009).
+- `issue_with_facts`, `crash_facts` — a problem report with facts about its
+  circumstances, with a text and without one (ADR 0028).
 - `delete` — a signed `DeleteRequest` erasure document (ADR 0021).
 - `invalid_textual_body_empty`, `invalid_scalar_rating_out_of_bounds`,
   `invalid_star_rating_out_of_default_range` — must be **rejected** by SHACL

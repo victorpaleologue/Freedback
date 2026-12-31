@@ -139,3 +139,57 @@ freedback:TextualBodyShape
         sh:minLength 1 ;
         sh:message "a textual body must carry a non-empty rdf:value string" ;
     ] .
+
+# --- Facts about the circumstances (ADR 0028) --------------------------------
+# An oa:SpecificResource body with the STANDARD purpose oa:describing, around a
+# schema:Dataset of named values: the app version, the phone model, a stack
+# trace… Zero new vocabulary. No earlier body was a SpecificResource, and a
+# target that is one always has a source IRI, so nothing that validated before
+# stops validating.
+
+freedback:SpecificResourceShape
+    a sh:NodeShape ;
+    sh:targetClass oa:SpecificResource ;
+    sh:property [
+        sh:path oa:hasSource ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:message "a specific resource must have a single source IRI" ;
+    ] .
+
+freedback:FactsShape
+    a sh:NodeShape ;
+    sh:targetClass schema:Dataset ;
+    sh:property [
+        sh:path schema:temporalCoverage ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:minLength 1 ;
+        sh:message "temporalCoverage must be a single non-empty string" ;
+    ] ;
+    sh:property [
+        sh:path schema:variableMeasured ;
+        sh:minCount 1 ;
+        sh:message "a set of facts must contain at least one" ;
+    ] .
+
+freedback:FactShape
+    a sh:NodeShape ;
+    sh:targetClass schema:PropertyValue ;
+    sh:property [
+        sh:path schema:propertyID ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:minLength 1 ;
+        sh:message "a fact must have a single non-empty propertyID" ;
+    ] ;
+    sh:property [
+        sh:path schema:value ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:minLength 1 ;
+        sh:message "a fact must have a single non-empty value" ;
+    ] .

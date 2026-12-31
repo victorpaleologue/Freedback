@@ -24,7 +24,9 @@
 use serde_json::{Map, Value};
 
 use crate::error::{Error, Result};
-use crate::model::{Annotation, Body, Creator, Motivation, Selector, Signature, Target};
+use crate::model::{
+    Annotation, Body, Creator, Fact, Facts, Motivation, Selector, Signature, Target,
+};
 
 /// Parse a W3C Web Annotation JSON-LD document into the canonical model.
 pub fn from_jsonld(doc: &Value) -> Result<Annotation> {
@@ -246,9 +248,58 @@ fn parse_body(v: &Value) -> Result<Body> {
         } else {
             Ok(Body::Comment { value })
         }
+    } else if let Some(facts) = parse_facts(o) {
+        facts.map(Body::Facts)
     } else {
         Err(Error::OutOfBounds("unrecognized body type".into()))
     }
+}
+
+/// Read a `SpecificResource` that describes the target with a `schema:Dataset`
+/// (ADR 0028); `None` if the body is something else. Missing or non-text parts
+/// become empty text, which the shapes refuse.
+pub(crate) fn parse_facts(body: &Map<String, Value>) -> Option<Result<Facts>> {
+    let is = |o: &Map<String, Value>, t: &str| {
+        get(o, &["type", "@type"])
+            .map(type_locals)
+            .is_some_and(|types| types.iter().any(|x| x == t))
+    };
+    let text = |o: &Map<String, Value>, names: &[&str]| {
+        get(o, names).and_then(Value::as_str).map(str::to_string)
+    };
+
+    let purpose = text(body, &["purpose", "oa:hasPurpose", "hasPurpose"])?;
+    let source = get(body, &["source", "oa:hasSource", "hasSource"])?.as_object()?;
+    if !is(body, "SpecificResource") || local(&purpose) != "describing" || !is(source, "Dataset") {
+        return None;
+    }
+
+    let items = match get(source, &["schema:variableMeasured", "variableMeasured"]) {
+        None => &[][..],
+        Some(Value::Array(items)) => items,
+        Some(single) => std::slice::from_ref(single),
+    };
+    let items: Result<Vec<Fact>> = items
+        .iter()
+        .map(|item| {
+            let o = item
+                .as_object()
+                .filter(|o| is(o, "PropertyValue"))
+                .ok_or_else(|| {
+                    Error::OutOfBounds("a fact must be a schema:PropertyValue".into())
+                })?;
+            Ok(Fact {
+                property: text(o, &["schema:propertyID", "propertyID"]).unwrap_or_default(),
+                // Not plain `value`: that term is rdf:value.
+                value: text(o, &["schema:value"]).unwrap_or_default(),
+            })
+        })
+        .collect();
+    Some(items.map(|items| Facts {
+        id: text(source, &["id", "@id"]),
+        covers: text(source, &["schema:temporalCoverage", "temporalCoverage"]),
+        items,
+    }))
 }
 
 fn parse_creator(v: &Value) -> Option<Creator> {
@@ -377,6 +428,50 @@ mod tests {
             dedup_id(&parsed).unwrap(),
             dedup_id(&canonical).unwrap(),
             "equivalent issue serializations must content-address identically"
+        );
+    }
+
+    #[test]
+    fn facts_variants_normalize_to_same_dedup_id() {
+        // Facts (ADR 0028): our own form, and one with prefixes, a lone fact
+        // and unknown terms, are the same statement.
+        let canonical = Annotation::new(
+            Motivation::Editing,
+            Target::Iri("https://example.com/x".into()),
+            vec![Body::Facts(
+                Facts::new("urn:uuid:1")
+                    .covering("2026-06-21T09:00:00Z")
+                    .with("os.version", "15"),
+            )],
+        );
+        let own = serde_json::to_value(&canonical).unwrap();
+        assert_eq!(from_jsonld(&own).unwrap(), canonical);
+        assert_eq!(
+            serde_json::from_value::<Annotation>(own).unwrap(),
+            canonical
+        );
+
+        let variant = serde_json::json!({
+            "type": "oa:Annotation",
+            "motivation": "oa:editing",
+            "target": "https://example.com/x",
+            "body": {
+                "type": "oa:SpecificResource",
+                "purpose": "oa:describing",
+                "oa:hasSource": {
+                    "@id": "urn:uuid:1",
+                    "@type": ["http://schema.org/Dataset"],
+                    "temporalCoverage": "2026-06-21T09:00:00Z",
+                    "name": "dropped",
+                    "variableMeasured": {
+                        "type": "PropertyValue", "propertyID": "os.version", "schema:value": "15"
+                    }
+                }
+            }
+        });
+        assert_eq!(
+            dedup_id(&from_jsonld(&variant).unwrap()).unwrap(),
+            dedup_id(&canonical).unwrap()
         );
     }
 

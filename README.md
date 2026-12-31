@@ -147,6 +147,9 @@ for the full crate map.
   existing vocabulary bar one net-new term.
   ([ADR 0009](docs/adr/0009-custom-rating-scales.md),
   [ADR 0023](docs/adr/0023-issue-feedback-type.md))
+- **Facts with a report** — app version, phone model, stack trace: named values
+  in standard terms, signed with the rest.
+  ([ADR 0028](docs/adr/0028-facts-about-the-circumstances.md))
 - **Content-addressed dedup id** — SHA-256 over the RFC 8785 canonical bytes,
   so the same annotation re-posted to any server (or the same server twice)
   collapses to one id. ([ADR 0002](docs/adr/0002-dedup-id-jcs.md))
