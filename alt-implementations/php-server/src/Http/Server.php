@@ -10,7 +10,8 @@ use Freedback\Model\Annotation;
 use Freedback\Model\Context;
 use Freedback\Storage\MySqlStore;
 use Freedback\Storage\TombstonedException;
-use Freedback\Validation\ShaclGateway;
+use Freedback\Validation\Sidecar;
+use Freedback\Validation\SidecarException;
 
 /**
  * A certified, non-reference feedback-server equivalent (CLAUDE.md
@@ -27,14 +28,28 @@ use Freedback\Validation\ShaclGateway;
  */
 final class Server
 {
+    public const VERSION = '0.1.0';
+
+    /** Same cap as the Rust server (axum's default body limit). */
+    private const MAX_BODY_BYTES = 2 * 1024 * 1024;
+
+    /** Column widths in schema/schema.sql. */
+    private const MAX_TARGET_BYTES = 2048;
+    private const MAX_ISSUER_BYTES = 512;
+
+    private const CONTAINER_ALLOW = 'GET, HEAD, POST, OPTIONS';
+    private const ITEM_ALLOW = 'GET, HEAD, DELETE, OPTIONS';
+
     /** @param array<string,array{0:string,1:string}> $oauthTokens token => [app_id, user_id] */
     public function __construct(
         private readonly MySqlStore $store,
-        private readonly ShaclGateway $shacl,
+        private readonly Sidecar $sidecar,
         private readonly string $baseUrl,
         private readonly array $oauthTokens = [],
         private readonly int $defaultPageSize = 50,
         private readonly int $cacheMaxAge = 30,
+        private readonly bool $corsAllowAll = false,
+        private readonly ?string $defaultLicense = null,
     ) {
     }
 
@@ -45,194 +60,205 @@ final class Server
     public function handle(array $req): array
     {
         $method = strtoupper($req['method']);
-        $path = rtrim($req['path'], '/') === '' ? '/' : $req['path'];
+        try {
+            $res = $this->route($method === 'HEAD' ? 'GET' : $method, $req);
+        } catch (HttpError $e) {
+            $res = $this->json($e->status, ['error' => $e->getMessage()]);
+        } catch (SidecarException $e) {
+            // Our fault, not the author's: never report it as an invalid annotation.
+            error_log('freedback: ' . $e->getMessage());
+            $res = $this->json(503, ['error' => 'validation is unavailable on this server']);
+        }
 
-        return match (true) {
-            $path === '/.well-known/freedback' && $method === 'GET' => $this->wellKnown(),
-            $path === '/annotations/' && $method === 'POST' => $this->postAnnotations($req),
-            $path === '/annotations/' && $method === 'GET' => $this->getCollection($req),
-            $path === '/annotations/' && $method === 'OPTIONS' => $this->optionsCollection(),
-            $path === '/annotations/by-id' && $method === 'POST' => $this->postById($req),
-            $path === '/tombstones' && $method === 'GET' => $this->getTombstones($req),
-            $path === '/sync' && $method === 'GET' => $this->getSync($req),
-            preg_match('#^/annotations/([^/]+)$#', $path, $m) === 1 => $this->itemRoute($method, $m[1], $req),
-            default => $this->error(404, 'not found'),
+        if ($method === 'HEAD') {
+            $res['body'] = '';
+        }
+        if ($this->corsAllowAll) {
+            $res['headers'] += [
+                'Access-Control-Allow-Origin' => '*',
+                'Access-Control-Expose-Headers' => 'ETag, Last-Modified, Link',
+            ];
+            if ($method === 'OPTIONS') {
+                $res['headers'] += [
+                    'Access-Control-Allow-Methods' => 'GET, POST, DELETE, OPTIONS',
+                    'Access-Control-Allow-Headers' => 'Content-Type, Authorization, Accept',
+                ];
+            }
+        }
+        return $res;
+    }
+
+    private function route(string $method, array $req): array
+    {
+        if (\strlen($req['body']) > self::MAX_BODY_BYTES) {
+            throw new HttpError(413, 'request body is larger than 2 MB');
+        }
+
+        $path = $req['path'];
+        $routes = match (true) {
+            $path === '/' || $path === '' => ['GET' => fn () => $this->root()],
+            $path === '/.well-known/freedback' => ['GET' => fn () => $this->wellKnown()],
+            $path === '/annotations/' => [
+                'GET' => fn () => $this->getCollection($req),
+                'POST' => fn () => $this->postAnnotations($req),
+                'OPTIONS' => fn () => $this->noContent([
+                    'Allow' => self::CONTAINER_ALLOW,
+                    'Accept-Post' => 'application/ld+json, application/json',
+                ]),
+            ],
+            $path === '/annotations/by-id' => ['POST' => fn () => $this->postById($req)],
+            $path === '/tombstones' => ['GET' => fn () => $this->getTombstones($req)],
+            $path === '/sync' => ['GET' => fn () => $this->getSync($req)],
+            preg_match('#^/annotations/([^/]+)$#', $path, $m) === 1 => [
+                'GET' => fn () => $this->getOne($m[1]),
+                'DELETE' => fn () => $this->deleteOne($m[1], $req),
+                'OPTIONS' => fn () => $this->noContent(['Allow' => self::ITEM_ALLOW]),
+            ],
+            default => throw new HttpError(404, 'not found'),
         };
+
+        // Browsers send a CORS preflight to any route before a non-simple request.
+        $routes += ['OPTIONS' => fn () => $this->noContent()];
+        $handler = $routes[$method] ?? throw new HttpError(405, 'method not allowed');
+        return $handler();
     }
 
     // --- routes -------------------------------------------------------
 
+    private function root(): array
+    {
+        return $this->json(200, [
+            'name' => 'freedback-php-server',
+            'version' => self::VERSION,
+            'annotations' => "{$this->baseUrl}/annotations/",
+            'well_known' => "{$this->baseUrl}/.well-known/freedback",
+            'docs' => 'https://freedback.net/',
+        ]);
+    }
+
     private function wellKnown(): array
     {
         $body = [
-            'version' => '0.1.0',
+            'version' => self::VERSION,
             'protocol' => 'freedback/1',
             'formats' => ['application/ld+json'],
-            'capabilities' => ['wap-container', 'sync-cursor', 'jws-identity', 'oauth-identity', 'erasure'],
+            'capabilities' => ['wap-container', 'sync-cursor', 'jws-identity', 'oauth-identity', 'batch-multistatus', 'erasure'],
             'conformsTo' => Context::PROFILE_URL,
             'links' => [
                 ['rel' => 'self', 'href' => "{$this->baseUrl}/.well-known/freedback"],
                 ['rel' => 'http://www.w3.org/ns/oa#annotationService', 'href' => "{$this->baseUrl}/annotations/"],
             ],
         ];
+        if ($this->defaultLicense !== null) {
+            $body['license'] = $this->defaultLicense;
+        }
         return $this->json(200, $body);
     }
 
     private function postAnnotations(array $req): array
     {
-        $decoded = json_decode($req['body'], true);
-        if ($decoded === null && trim($req['body']) !== 'null') {
-            return $this->error(400, 'invalid JSON body');
-        }
+        $oauthCreator = $this->oauthCreator($req['headers']);
+        $this->decode($req['body']); // reject malformed JSON before starting a process
+        $isBatch = ltrim($req['body'])[0] === '[';
 
-        $bearer = $this->bearerToken($req['headers']);
-        $oauth = null;
-        if ($bearer !== null) {
-            if (!isset($this->oauthTokens[$bearer])) {
-                return $this->error(401, 'invalid bearer token');
-            }
-            $oauth = $this->oauthTokens[$bearer];
+        $verdicts = $this->sidecar->check($req['body']);
+        if (!$isBatch) {
+            $verdicts = [$verdicts];
         }
-
-        if (is_array($decoded) && array_is_list($decoded)) {
-            return $this->postBatch($decoded, $oauth);
+        if ($verdicts === []) {
+            throw new HttpError(400, 'empty submission');
         }
-        if (is_array($decoded) && $decoded !== []) {
-            return $this->postSingle($decoded, $oauth);
-        }
-        return $this->error(400, 'empty submission');
-    }
-
-    private function postSingle(array $ann, ?array $oauth): array
-    {
-        if ($oauth === null) {
-            if (!isset($ann['signature'])) {
-                return $this->error(401, 'no bearer token and annotation is unsigned');
-            }
-            if (!Verifier::verifyAnnotation($ann)) {
-                return $this->error(401, 'signature verification failed');
+        // As in the Rust server, a document that is not an annotation at all
+        // fails the whole request; any later problem fails only its own item.
+        foreach ($verdicts as $verdict) {
+            if (!isset($verdict['annotation'])) {
+                throw new HttpError(400, $verdict['error']);
             }
         }
 
-        $result = $this->ingestOne($ann, $oauth);
-        if (!$result['ok']) {
-            return $this->ingestErrorResponse($result);
+        if (!$isBatch) {
+            $ann = $this->ingest($verdicts[0], $oauthCreator);
+            return isset($ann['id'])
+                ? $this->json(201, $ann, ['Location' => $ann['id']])
+                : $this->json($ann['status'], array_diff_key($ann, ['status' => 0]));
         }
 
-        return $this->json(201, $result['annotation'], ['Location' => $result['annotation']['id']]);
-    }
-
-    private function postBatch(array $items, ?array $oauth): array
-    {
-        if ($items === []) {
-            return $this->error(400, 'empty submission');
-        }
-
+        // ADR 0018: valid items are stored even when their neighbours fail.
         $results = [];
         $succeeded = 0;
-        foreach ($items as $i => $item) {
-            if (!is_array($item)) {
-                $results[] = ['index' => $i, 'status' => 400, 'error' => 'item is not a JSON object'];
-                continue;
+        foreach ($verdicts as $index => $verdict) {
+            $ann = $this->ingest($verdict, $oauthCreator);
+            if (isset($ann['id'])) {
+                $succeeded++;
+                $results[] = ['index' => $index, 'status' => 201, 'id' => $ann['id']];
+            } else {
+                $results[] = ['index' => $index] + $ann;
             }
-
-            // ADR 0018 "persist-valid-items": with no bearer, each item is
-            // authorized independently by its own signature, so one bad
-            // signature only fails that item, not the whole batch.
-            if ($oauth === null) {
-                if (!isset($item['signature'])) {
-                    $results[] = ['index' => $i, 'status' => 401, 'error' => 'no bearer token and annotation is unsigned'];
-                    continue;
-                }
-                if (!Verifier::verifyAnnotation($item)) {
-                    $results[] = ['index' => $i, 'status' => 401, 'error' => 'signature verification failed'];
-                    continue;
-                }
-            }
-
-            $result = $this->ingestOne($item, $oauth);
-            if (!$result['ok']) {
-                $entry = ['index' => $i, 'status' => $result['status'], 'error' => $result['error']];
-                if (isset($result['report'])) {
-                    $entry['report'] = $result['report'];
-                }
-                $results[] = $entry;
-                continue;
-            }
-
-            $results[] = ['index' => $i, 'status' => 201, 'id' => $result['annotation']['id']];
-            $succeeded++;
         }
-
-        $body = [
+        return $this->json(207, [
             '@context' => 'https://freedback.net/ns/batch/1',
             'type' => 'BatchResult',
-            'total' => count($items),
+            'total' => \count($results),
             'succeeded' => $succeeded,
-            'failed' => count($items) - $succeeded,
+            'failed' => \count($results) - $succeeded,
             'results' => $results,
-        ];
-        return $this->json(207, $body);
+        ]);
     }
 
     /**
-     * @param array<string,array{0:string,1:string}>|array{0:string,1:string}|null $oauth
-     * @return array{ok:true, annotation:array}|array{ok:false, status:int, error:string, report?:array}
+     * Authorize and store one item, from the sidecar's verdict on it.
+     *
+     * @return array the stored annotation (it has an `id`), or a failure:
+     *   `status`, `error` and, for a SHACL failure, `conformsTo` + `report`
      */
-    private function ingestOne(array $ann, ?array $oauth): array
+    private function ingest(array $verdict, ?string $oauthCreator): array
     {
-        if ($oauth !== null && !isset($ann['creator'])) {
-            [$appId, $userId] = $oauth;
-            $ann['creator'] = ['id' => "urn:freedback:oauth:{$appId}:{$userId}"];
+        $ann = $verdict['annotation'];
+        unset($ann['id']); // server-assigned
+
+        if ($oauthCreator !== null) {
+            $ann['creator'] ??= ['id' => $oauthCreator];
+        } elseif (!isset($ann['signature'])) {
+            return ['status' => 401, 'error' => 'no bearer token and annotation is unsigned'];
+        } elseif (!Verifier::verifyAnnotation($ann)) {
+            return ['status' => 401, 'error' => 'signature verification failed'];
         }
 
-        $violations = Annotation::structuralCheck($ann);
-        if ($violations !== []) {
-            return ['ok' => false, 'status' => 400, 'error' => implode('; ', $violations)];
+        if (isset($verdict['error'])) {
+            return ['status' => 400, 'error' => $verdict['error']];
         }
-
-        $shacl = $this->shacl->validate($ann);
-        if (!$shacl['conforms']) {
+        if (!$verdict['conforms']) {
             return [
-                'ok' => false,
                 'status' => 422,
                 'error' => 'SHACL validation failed',
-                'report' => ['conforms' => false, 'violations' => $shacl['violations']],
+                'conformsTo' => Context::PROFILE_URL,
+                'report' => ['conforms' => false, 'violations' => $verdict['violations']],
             ];
         }
 
         $id = DedupId::compute($ann);
         $target = Annotation::targetSource($ann);
         $issuer = Annotation::creatorId($ann) ?? "anon:{$id}";
-        $iat = Annotation::iatOf($ann);
-
-        $toStore = $ann;
-        unset($toStore['id']);
+        if (\strlen($target) > self::MAX_TARGET_BYTES || \strlen($issuer) > self::MAX_ISSUER_BYTES) {
+            return ['status' => 400, 'error' => 'target or creator id is too long for this server'];
+        }
 
         try {
-            $this->store->put($id, $target, $issuer, $iat, $toStore);
+            $this->store->put($id, $target, $issuer, Annotation::iatOf($ann), $ann);
         } catch (TombstonedException) {
-            return ['ok' => false, 'status' => 410, 'error' => "annotation {$id} was deleted"];
+            return ['status' => 410, 'error' => "annotation {$id} was deleted"];
         }
-
-        return ['ok' => true, 'annotation' => $this->restamp($toStore, $id)];
-    }
-
-    private function ingestErrorResponse(array $result): array
-    {
-        $body = ['error' => $result['error']];
-        if (isset($result['report'])) {
-            $body['conformsTo'] = Context::PROFILE_URL;
-            $body['report'] = $result['report'];
-        }
-        return $this->json($result['status'], $body);
+        return $this->restamp($ann, $id);
     }
 
     private function getCollection(array $req): array
     {
+        if (!$this->acceptsJson($req['headers']['accept'] ?? '')) {
+            throw new HttpError(406, 'this container serves application/ld+json');
+        }
         $target = $req['query']['target'] ?? null;
-        $page = max(0, (int) ($req['query']['page'] ?? 0));
-        $pageSize = isset($req['query']['page_size']) ? max(0, (int) $req['query']['page_size']) : $this->defaultPageSize;
+        $page = max(0, $this->intParam($req, 'page', 0));
+        $pageSize = max(0, $this->intParam($req, 'page_size', $this->defaultPageSize));
 
         $result = $this->store->query($target, $page, $pageSize);
         $items = array_map(fn (array $r) => $this->restamp($r['annotation'], $r['dedup_id']), $result['items']);
@@ -256,49 +282,70 @@ final class Server
             'startIndex' => $startIndex,
             'items' => $items,
         ];
-        if ($pageSize > 0 && $startIndex + count($items) < $total) {
+        $links = [
+            "<{$body['id']}>; rel=\"canonical\"",
+            '<http://www.w3.org/ns/ldp#Page>; rel="type"',
+            "<{$body['partOf']['first']}>; rel=\"first\"",
+            "<{$body['partOf']['last']}>; rel=\"last\"",
+        ];
+        if ($pageSize > 0 && $startIndex + \count($items) < $total) {
             $body['next'] = $this->pageUrl($target, $page + 1);
+            $links[] = "<{$body['next']}>; rel=\"next\"";
         }
         if ($page > 0) {
             $body['prev'] = $this->pageUrl($target, $page - 1);
+            $links[] = "<{$body['prev']}>; rel=\"prev\"";
         }
 
-        $etag = 'W/"' . hash('xxh128', (string) json_encode([$total, array_column($items, 'id')])) . '"';
+        $tag = hash('xxh128', (string) json_encode([$total, array_column($items, 'id')]));
         $lastModified = $this->latestIat($result['items']);
 
         $headers = [
             'Content-Type' => 'application/ld+json; profile="http://www.w3.org/ns/anno.jsonld"',
             'Cache-Control' => "max-age={$this->cacheMaxAge}",
-            'ETag' => $etag,
-            'Allow' => 'GET, HEAD, POST, OPTIONS',
+            'ETag' => "W/\"{$tag}\"",
+            'Link' => implode(', ', $links),
+            'Allow' => self::CONTAINER_ALLOW,
         ];
         if ($lastModified !== null) {
             $headers['Last-Modified'] = gmdate('D, d M Y H:i:s', $lastModified) . ' GMT';
         }
 
-        $ifNoneMatch = $req['headers']['if-none-match'] ?? null;
-        if ($ifNoneMatch !== null && trim($ifNoneMatch) === $etag) {
+        if ($this->notModified($req['headers'], $tag, $lastModified)) {
+            unset($headers['Content-Type'], $headers['Link']);
             return ['status' => 304, 'headers' => $headers, 'body' => ''];
         }
-
         return $this->json(200, $body, $headers);
     }
 
-    private function optionsCollection(): array
+    /** `If-None-Match` wins over `If-Modified-Since` (RFC 7232 §3.3). */
+    private function notModified(array $headers, string $tag, ?int $lastModified): bool
     {
-        return [
-            'status' => 204,
-            'headers' => ['Allow' => 'GET, HEAD, POST, OPTIONS', 'Accept-Post' => 'application/ld+json, application/json'],
-            'body' => '',
-        ];
+        if (isset($headers['if-none-match'])) {
+            // Search for the tag rather than compare: when Apache compresses a
+            // response it rewrites W/"abc" to W/"abc-gzip".
+            return str_contains($headers['if-none-match'], $tag);
+        }
+        $since = strtotime($headers['if-modified-since'] ?? '');
+        return $since !== false && $lastModified !== null && $lastModified <= $since;
+    }
+
+    private function acceptsJson(string $accept): bool
+    {
+        $served = ['', '*/*', 'application/*', 'application/json', 'application/ld+json', 'application/activity+json'];
+        foreach (explode(',', $accept) as $part) {
+            if (\in_array(trim(explode(';', $part)[0]), $served, true)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private function postById(array $req): array
     {
-        $decoded = json_decode($req['body'], true);
-        $ids = $decoded['ids'] ?? null;
+        $ids = $this->decode($req['body'])['ids'] ?? null;
         if (!is_array($ids)) {
-            return $this->error(400, 'body must be {"ids": [...]}');
+            throw new HttpError(400, 'body must be {"ids": [...]}');
         }
 
         $items = [];
@@ -314,76 +361,72 @@ final class Server
         return $this->json(200, $items);
     }
 
-    private function itemRoute(string $method, string $id, array $req): array
-    {
-        return match ($method) {
-            'GET' => $this->getOne($id),
-            'DELETE' => $this->deleteOne($id, $req),
-            'OPTIONS' => ['status' => 204, 'headers' => ['Allow' => 'GET, HEAD, DELETE, OPTIONS'], 'body' => ''],
-            default => $this->error(405, 'method not allowed'),
-        };
-    }
-
     private function getOne(string $id): array
     {
         $ann = $this->store->get($id);
         if ($ann === null) {
             if ($this->store->isTombstoned($id)) {
-                return $this->error(410, 'annotation was deleted');
+                throw new HttpError(410, 'annotation was deleted');
             }
-            return $this->error(404, 'annotation not found');
+            throw new HttpError(404, 'annotation not found');
         }
-        return $this->json(200, $this->restamp($ann, $id), ['Allow' => 'GET, HEAD, DELETE, OPTIONS']);
+        return $this->json(200, $this->restamp($ann, $id), ['Allow' => self::ITEM_ALLOW]);
     }
 
     private function deleteOne(string $id, array $req): array
     {
-        $doc = json_decode($req['body'], true);
-        if (!is_array($doc) || ($doc['type'] ?? null) !== 'Delete' || ($doc['annotation'] ?? null) !== $id) {
-            return $this->error(400, 'delete document must be {"type":"Delete","annotation":"<id>",...} matching the path id');
+        $raw = $this->decode($req['body']);
+        if (
+            !\is_array($raw)
+            || ($raw['type'] ?? null) !== 'Delete'
+            || ($raw['annotation'] ?? null) !== $id
+            || !\is_string($raw['created'] ?? null)
+        ) {
+            throw new HttpError(400, 'the body must be {"type":"Delete","annotation":"<id in the path>","created":"<date>"}');
+        }
+        // Keep only the known fields: this document is stored as the proof of
+        // erasure, which must not carry content (ADR 0021).
+        $doc = ['type' => 'Delete', 'annotation' => $id, 'created' => $raw['created']];
+        if (\is_array($raw['signature'] ?? null)) {
+            $doc['signature'] = array_intersect_key($raw['signature'], ['alg' => 0, 'kid' => 0, 'sig' => 0]);
         }
 
         $ann = $this->store->get($id);
         if ($ann === null) {
             if ($this->store->isTombstoned($id)) {
                 // Idempotent: re-deleting an already-erased id succeeds silently.
-                return ['status' => 204, 'headers' => [], 'body' => ''];
+                return $this->noContent(['Allow' => self::ITEM_ALLOW]);
             }
-            return $this->error(404, 'annotation not found');
+            throw new HttpError(404, 'annotation not found');
         }
 
-        $bearer = $this->bearerToken($req['headers']);
-        if ($bearer !== null) {
-            if (!isset($this->oauthTokens[$bearer])) {
-                return $this->error(401, 'invalid bearer token');
-            }
-            [$appId, $userId] = $this->oauthTokens[$bearer];
-            $derived = "urn:freedback:oauth:{$appId}:{$userId}";
-            if (Annotation::creatorId($ann) !== $derived) {
-                return $this->error(403, "the delete key is not the annotation's creator");
+        $oauthCreator = $this->oauthCreator($req['headers']);
+        if ($oauthCreator !== null) {
+            if (Annotation::creatorId($ann) !== $oauthCreator) {
+                throw new HttpError(403, "bearer identity is not the annotation's creator");
             }
         } else {
             if (!isset($doc['signature'])) {
-                return $this->error(401, 'no bearer token and the delete document is unsigned');
+                throw new HttpError(401, 'no bearer token and the delete document is unsigned');
             }
             $issuer = Verifier::verifyDelete($doc);
             if ($issuer === null) {
-                return $this->error(403, 'delete signature verification failed');
+                throw new HttpError(403, 'delete signature verification failed');
             }
             $sameCreator = $issuer === Annotation::creatorId($ann);
             $sameKey = ($doc['signature']['kid'] ?? null) === ($ann['signature']['kid'] ?? null);
             if (!$sameCreator && !$sameKey) {
-                return $this->error(403, "the delete key is not the annotation's creator");
+                throw new HttpError(403, "the delete key is not the annotation's creator");
             }
         }
 
         $this->store->delete($id, time(), $doc);
-        return ['status' => 204, 'headers' => ['Allow' => 'GET, HEAD, DELETE, OPTIONS'], 'body' => ''];
+        return $this->noContent(['Allow' => self::ITEM_ALLOW]);
     }
 
     private function getTombstones(array $req): array
     {
-        $gt = isset($req['query']['gt_deleted_at']) ? (int) $req['query']['gt_deleted_at'] : PHP_INT_MIN;
+        $gt = $this->intParam($req, 'gt_deleted_at', PHP_INT_MIN);
         return $this->json(200, $this->store->tombstones($gt));
     }
 
@@ -391,14 +434,14 @@ final class Server
     {
         $target = $req['query']['target'] ?? null;
         if ($target === null) {
-            return $this->error(400, 'target is required');
+            throw new HttpError(400, 'target is required');
         }
-        $gtIat = isset($req['query']['gt_iat']) ? (int) $req['query']['gt_iat'] : 0;
-        $latestEditsOnly = !isset($req['query']['latest_edits_only']) || !in_array(
-            $req['query']['latest_edits_only'],
-            ['0', 'false'],
-            true
-        );
+        $gtIat = $this->intParam($req, 'gt_iat', 0);
+        $latestEditsOnly = match ($req['query']['latest_edits_only'] ?? 'true') {
+            'true' => true,
+            'false' => false,
+            default => throw new HttpError(400, 'latest_edits_only must be true or false'),
+        };
 
         $rows = $this->store->sync($target, $gtIat, $latestEditsOnly);
         $items = array_map(fn (array $r) => $this->restamp($r['annotation'], $r['dedup_id']), $rows);
@@ -413,13 +456,43 @@ final class Server
         return $annotation;
     }
 
-    private function bearerToken(array $headers): ?string
+    /**
+     * The creator id behind a bearer token, or null when no token was sent
+     * (the caller then falls back to signatures). An unknown token is fatal.
+     */
+    private function oauthCreator(array $headers): ?string
     {
-        $auth = $headers['authorization'] ?? null;
-        if ($auth === null || !str_starts_with($auth, 'Bearer ')) {
+        $auth = $headers['authorization'] ?? '';
+        if (!str_starts_with($auth, 'Bearer ')) {
             return null;
         }
-        return substr($auth, strlen('Bearer '));
+        $identity = $this->oauthTokens[substr($auth, \strlen('Bearer '))] ?? null;
+        if ($identity === null) {
+            throw new HttpError(401, 'invalid bearer token');
+        }
+        return "urn:freedback:oauth:{$identity[0]}:{$identity[1]}";
+    }
+
+    private function decode(string $body): mixed
+    {
+        try {
+            // 127 levels is what the Rust JSON parser accepts.
+            return json_decode($body, true, 127, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            throw new HttpError(400, 'invalid JSON body');
+        }
+    }
+
+    private function intParam(array $req, string $name, int $default): int
+    {
+        if (!isset($req['query'][$name])) {
+            return $default;
+        }
+        $value = filter_var($req['query'][$name], FILTER_VALIDATE_INT);
+        if ($value === false) {
+            throw new HttpError(400, "{$name} must be an integer");
+        }
+        return $value;
     }
 
     private function collectionUrl(?string $target): string
@@ -448,9 +521,9 @@ final class Server
         return $max;
     }
 
-    private function error(int $status, string $message): array
+    private function noContent(array $headers = []): array
     {
-        return $this->json($status, ['error' => $message]);
+        return ['status' => 204, 'headers' => $headers, 'body' => ''];
     }
 
     private function json(int $status, mixed $body, array $headers = []): array
@@ -459,7 +532,7 @@ final class Server
         return [
             'status' => $status,
             'headers' => $headers,
-            'body' => json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'body' => json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
         ];
     }
 }

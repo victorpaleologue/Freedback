@@ -1,53 +1,75 @@
-//! Minimal SHACL validation sidecar.
+//! Ingest sidecar: JSON-LD normalization + SHACL validation over stdin/stdout.
 //!
-//! Reads one annotation JSON object from stdin, validates it against the
-//! pinned `ontology/shapes.ttl` via the same [`freedback_protocol::Validator`]
-//! the Rust servers use, and writes a verdict to stdout:
-//! `{"conforms":bool,"violations":[...]}`.
+//! Lets a non-Rust server (see `CLAUDE.md` §"Alternate implementations")
+//! delegate to the reference implementation the two ingest steps it must not
+//! re-implement:
 //!
-//! Exists so a non-Rust implementation (see `CLAUDE.md` §"Alternate
-//! implementations") can delegate validation to the real engine instead of
-//! re-implementing SHACL shape semantics by hand — invariant 3 requires
-//! validation to live entirely in `shapes.ttl`, and this is how a PHP (or any
-//! other) server honors that without a native SHACL engine of its own.
+//! 1. **Normalization** — equivalent JSON-LD serializations must collapse to one
+//!    model *before* the dedup id and signature are computed (ADR 0007).
+//! 2. **Validation** — it lives entirely in `ontology/shapes.ttl` (INVARIANT 3).
 //!
-//! Build once for production use (startup latency matters if this is shelled
-//! out to per-request): `cargo build --release --example shacl_sidecar`, then
-//! invoke the resulting binary directly rather than via `cargo run`.
+//! Reads one annotation, or an array of them (one process per batch), and
+//! writes one verdict, or an array of verdicts in the same order:
+//!
+//! * `{"annotation": {…normalized…}, "conforms": bool, "violations": […]}`
+//! * `{"annotation": {…}, "error": "…"}` when it reads as an annotation but
+//!   cannot be processed (no body, a target that is not an IRI…);
+//! * `{"error": "…"}` when it cannot be read as an annotation at all.
+//!
+//! Signatures are NOT checked here; that stays with the caller. Exit code 0
+//! means a verdict was written; anything else is an operational failure.
+//!
+//! Build with `--features jsonld` to also accept third-party `@context`s, as the
+//! feedback server does (ADR 0011).
 
 use std::io::{self, Read, Write};
 
-fn main() {
+use freedback_protocol::{Annotation, Validator};
+use serde_json::{json, Value};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut input = String::new();
-    if let Err(e) = io::stdin().read_to_string(&mut input) {
-        print_result(false, vec![format!("read stdin: {e}")]);
-        std::process::exit(2);
+    io::stdin().read_to_string(&mut input)?;
+    let input: Value = serde_json::from_str(&input)?;
+
+    let validator = Validator::default();
+    let output = match &input {
+        Value::Array(items) => items.iter().map(|v| check(&validator, v)).collect(),
+        single => check(&validator, single),
+    };
+    writeln!(io::stdout(), "{output}")?;
+    Ok(())
+}
+
+fn check(validator: &Validator, doc: &Value) -> Value {
+    let ann = match parse(doc) {
+        Ok(ann) => ann,
+        Err(e) => return json!({ "error": format!("invalid annotation: {e}") }),
+    };
+    if let Err(e) = ann.structural_check() {
+        return json!({ "annotation": ann, "error": format!("protocol: {e}") });
     }
-
-    let value: serde_json::Value = match serde_json::from_str(&input) {
-        Ok(v) => v,
-        Err(e) => {
-            print_result(false, vec![format!("invalid JSON: {e}")]);
-            return;
-        }
-    };
-
-    let ann = match freedback_protocol::from_jsonld(&value) {
-        Ok(a) => a,
-        Err(e) => {
-            print_result(false, vec![format!("invalid annotation: {e}")]);
-            return;
-        }
-    };
-
-    match freedback_protocol::validate_annotation(&ann) {
-        Ok(outcome) => print_result(outcome.conforms, outcome.violations),
-        Err(e) => print_result(false, vec![format!("validation error: {e}")]),
+    match validator.validate(&ann) {
+        Ok(outcome) => json!({
+            "annotation": ann,
+            "conforms": outcome.conforms,
+            "violations": outcome.violations,
+        }),
+        Err(e) => json!({ "annotation": ann, "error": format!("protocol: {e}") }),
     }
 }
 
-fn print_result(conforms: bool, violations: Vec<String>) {
-    let out = serde_json::json!({ "conforms": conforms, "violations": violations });
-    let mut stdout = io::stdout();
-    let _ = writeln!(stdout, "{out}");
+/// The feedback server's `parse_one`: alias normalizer first, full JSON-LD
+/// compaction as the fallback.
+#[cfg(feature = "jsonld")]
+fn parse(doc: &Value) -> Result<Annotation, String> {
+    freedback_protocol::from_jsonld(doc).or_else(|fast_err| {
+        freedback_protocol::jsonld_full::normalize_full(doc)
+            .map_err(|full_err| format!("{fast_err} (full compaction also failed: {full_err})"))
+    })
+}
+
+#[cfg(not(feature = "jsonld"))]
+fn parse(doc: &Value) -> Result<Annotation, String> {
+    freedback_protocol::from_jsonld(doc).map_err(|e| e.to_string())
 }

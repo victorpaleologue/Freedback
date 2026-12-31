@@ -43,8 +43,13 @@ final class Es256
             return false;
         }
 
+        // The key comes from the client. OpenSSL would also take a file:// path,
+        // a certificate, or another curve; only a P-256 public key is valid.
+        if (!str_starts_with(ltrim($publicKeyPem), '-----BEGIN PUBLIC KEY-----')) {
+            return false;
+        }
         $key = openssl_pkey_get_public($publicKeyPem);
-        if ($key === false) {
+        if ($key === false || (openssl_pkey_get_details($key)['ec']['curve_name'] ?? null) !== 'prime256v1') {
             return false;
         }
 

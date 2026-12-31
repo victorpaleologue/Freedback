@@ -32,6 +32,8 @@ final class MySqlStore
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
         ]);
+        // Some hosts run MySQL in a lenient mode that silently truncates values.
+        $pdo->exec("SET SESSION sql_mode = 'STRICT_ALL_TABLES'");
         return new self($pdo);
     }
 
@@ -61,6 +63,14 @@ final class MySqlStore
             'body' => self::encode($annotationWithoutId),
             'now' => time(),
         ]);
+
+        // A delete may have landed between the check above and the insert. It
+        // writes its tombstone before removing content, so one of us sees the
+        // other: erased content never survives (ADR 0021).
+        if ($this->isTombstoned($dedupId)) {
+            $this->removeContent($dedupId);
+            throw new TombstonedException($dedupId);
+        }
         return ['dedup_id' => $dedupId, 'created' => true];
     }
 
@@ -84,21 +94,24 @@ final class MySqlStore
         $countStmt->execute($params);
         $total = (int) $countStmt->fetchColumn();
 
-        $items = [];
+        // Like the Rust stores, a page size of 0 means everything.
+        $limit = $pageSize > 0 ? 'LIMIT :limit OFFSET :offset' : '';
+        $stmt = $this->pdo->prepare(
+            "SELECT dedup_id, body FROM annotations {$where} ORDER BY iat ASC, dedup_id ASC {$limit}"
+        );
+        foreach ($params as $k => $v) {
+            $stmt->bindValue(":{$k}", $v);
+        }
         if ($pageSize > 0) {
-            $stmt = $this->pdo->prepare(
-                "SELECT dedup_id, body FROM annotations {$where}
-                 ORDER BY iat ASC, dedup_id ASC LIMIT :limit OFFSET :offset"
-            );
-            foreach ($params as $k => $v) {
-                $stmt->bindValue(":{$k}", $v);
-            }
+            $offset = $page * $pageSize;
             $stmt->bindValue(':limit', $pageSize, PDO::PARAM_INT);
-            $stmt->bindValue(':offset', $page * $pageSize, PDO::PARAM_INT);
-            $stmt->execute();
-            foreach ($stmt->fetchAll() as $row) {
-                $items[] = ['dedup_id' => $row['dedup_id'], 'annotation' => self::decode($row['body'])];
-            }
+            $stmt->bindValue(':offset', \is_int($offset) ? $offset : PHP_INT_MAX, PDO::PARAM_INT);
+        }
+        $stmt->execute();
+
+        $items = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $items[] = ['dedup_id' => $row['dedup_id'], 'annotation' => self::decode($row['body'])];
         }
 
         return ['items' => $items, 'total' => $total];
@@ -157,6 +170,11 @@ final class MySqlStore
             'proof' => self::encode($proof),
         ]);
 
+        return $this->removeContent($dedupId);
+    }
+
+    private function removeContent(string $dedupId): bool
+    {
         $del = $this->pdo->prepare('DELETE FROM annotations WHERE dedup_id = :id');
         $del->execute(['id' => $dedupId]);
         return $del->rowCount() > 0;

@@ -42,25 +42,14 @@ final class Annotation
     public static function iatOf(array $annotation): int
     {
         $created = $annotation['created'] ?? null;
-        if (!is_string($created) || $created === '') {
+        // strtotime() alone would also accept "tomorrow".
+        if (
+            !is_string($created)
+            || preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/i', $created) !== 1
+        ) {
             return 0;
         }
         $ts = strtotime($created);
         return $ts === false ? 0 : $ts;
-    }
-
-    /** Minimal structural check (mirrors the Rust server's `structural_check`,
-     *  which runs before SHACL validation): `type` must be `"Annotation"` and
-     *  `body` must be a non-empty array. Returns violation messages (empty = ok). */
-    public static function structuralCheck(array $annotation): array
-    {
-        $violations = [];
-        if (($annotation['type'] ?? null) !== 'Annotation') {
-            $violations[] = 'type must be "Annotation"';
-        }
-        if (!isset($annotation['body']) || !is_array($annotation['body']) || $annotation['body'] === []) {
-            $violations[] = 'body must be a non-empty array';
-        }
-        return $violations;
     }
 }

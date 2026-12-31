@@ -6,6 +6,9 @@
 -- document that authorized it. A dedup_id that has ever been tombstoned is
 -- never re-inserted into `annotations` (enforced in application code, not
 -- by a foreign key, since the two tables are intentionally disjoint).
+--
+-- The binary collation matters: MySQL's default one would treat the targets
+-- https://example.com/A and https://example.com/a as the same page.
 
 CREATE TABLE IF NOT EXISTS annotations (
     dedup_id    CHAR(64)      NOT NULL PRIMARY KEY,
@@ -16,11 +19,11 @@ CREATE TABLE IF NOT EXISTS annotations (
     inserted_at BIGINT        NOT NULL,
     INDEX idx_annotations_target (target(255), iat, dedup_id),
     INDEX idx_annotations_issuer_target (issuer(255), target(255), iat, dedup_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE IF NOT EXISTS tombstones (
     dedup_id   CHAR(64) NOT NULL PRIMARY KEY,
     deleted_at BIGINT   NOT NULL,
     proof      LONGTEXT NOT NULL,
     INDEX idx_tombstones_deleted_at (deleted_at, dedup_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

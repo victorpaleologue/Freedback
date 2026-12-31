@@ -34,3 +34,6 @@ widgets/dist/
 /alt-implementations/php-server/vendor/
 /alt-implementations/php-server/.phpunit.cache/
 /alt-implementations/php-server/.phpunit.result.cache
+/alt-implementations/php-server/config.php
+/alt-implementations/php-server/bin/freedback-sidecar
+/alt-implementations/php-server/dist/

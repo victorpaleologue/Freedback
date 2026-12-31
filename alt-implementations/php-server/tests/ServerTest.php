@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 namespace Freedback\Tests;
 
+use Freedback\Client\Author;
 use Freedback\Http\Server;
 use Freedback\Storage\MySqlStore;
-use Freedback\Validation\ShaclGateway;
+use Freedback\Validation\Sidecar;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -41,10 +42,10 @@ final class ServerTest extends TestCase
         $sidecar = getenv('FREEDBACK_SHACL_SIDECAR')
             ?: dirname(__DIR__, 3) . '/target/debug/examples/shacl_sidecar';
         if (!is_file($sidecar)) {
-            self::markTestSkipped("SHACL sidecar not built at {$sidecar}");
+            self::markTestSkipped("Sidecar not built at {$sidecar}");
         }
 
-        $this->server = new Server($store, new ShaclGateway($sidecar), 'http://test.local');
+        $this->server = new Server($store, new Sidecar($sidecar), 'http://test.local');
     }
 
     private function vector(string $case): array
@@ -64,6 +65,8 @@ final class ServerTest extends TestCase
         self::assertSame(200, $res['status']);
         $body = json_decode($res['body'], true);
         self::assertSame('freedback/1', $body['protocol']);
+        $manifest = json_decode(file_get_contents(dirname(__DIR__) . '/composer.json'), true);
+        self::assertSame($manifest['version'], $body['version']);
         self::assertSame('https://freedback.net/profile/1', $body['conformsTo']);
     }
 
@@ -154,20 +157,78 @@ final class ServerTest extends TestCase
         self::assertSame(204, $redel['status']);
     }
 
-    public function testDeleteByWrongKeyIsForbidden(): void
+    public function testDeleteByAnotherAuthorIsForbidden(): void
     {
-        $vector = $this->vector('comment');
-        $this->server->handle($this->req('POST', '/annotations/', body: json_encode($vector['annotation'])));
-        $id = $vector['dedup_id'];
+        $id = $this->publish($this->vector('comment')['annotation']);
 
-        // Sign the delete with the *other* fixed identity used by the "tag"
-        // vector's... no: all vectors share one fixed identity. Simulate a
-        // wrong key by corrupting the signature instead.
-        $deleteDoc = $this->signedDeleteFor($id);
-        $deleteDoc['signature']['sig'] = strrev($deleteDoc['signature']['sig']);
-
-        $res = $this->server->handle($this->req('DELETE', "/annotations/{$id}", body: json_encode($deleteDoc)));
+        $res = $this->server->handle($this->req('DELETE', "/annotations/{$id}", body: json_encode((new Author())->delete($id))));
         self::assertSame(403, $res['status']);
+        self::assertSame(200, $this->server->handle($this->req('GET', "/annotations/{$id}"))['status']);
+    }
+
+    public function testErasureProofKeepsNoExtraContent(): void
+    {
+        $author = new Author();
+        $id = $this->publish($author->comment('https://example.com/', 'secret'));
+
+        $doc = $author->delete($id) + ['note' => 'secret'];
+        self::assertSame(204, $this->server->handle($this->req('DELETE', "/annotations/{$id}", body: json_encode($doc)))['status']);
+        self::assertStringNotContainsString('secret', $this->server->handle($this->req('GET', '/tombstones'))['body']);
+    }
+
+    public function testEquivalentSerializationsShareOneId(): void
+    {
+        $vector = $this->vector('star_rating');
+        $variant = ['motivation' => 'oa:assessing', 'body' => $vector['annotation']['body'][0], 'junk' => 1] + $vector['annotation'];
+
+        self::assertSame($vector['dedup_id'], $this->publish($variant));
+        self::assertStringNotContainsString('junk', $this->server->handle($this->req('GET', '/annotations/'))['body']);
+    }
+
+    public function testTargetsAreCaseSensitive(): void
+    {
+        $this->publish((new Author())->rating('https://example.com/A', 4));
+        $res = $this->server->handle($this->req('GET', '/annotations/', ['target' => 'https://example.com/a']));
+        self::assertSame(0, json_decode($res['body'], true)['partOf']['total']);
+    }
+
+    public function testBrokenValidatorIsNotBlamedOnTheClient(): void
+    {
+        $store = (new \ReflectionProperty($this->server, 'store'))->getValue($this->server);
+        $server = new Server($store, new Sidecar('/nonexistent'), 'http://test.local');
+        $previous = ini_set('error_log', '/dev/null');
+        $res = $server->handle($this->req('POST', '/annotations/', body: json_encode($this->vector('comment')['annotation'])));
+        ini_set('error_log', (string) $previous);
+        self::assertSame(503, $res['status']);
+    }
+
+    public function testBadRequestsGetClientErrors(): void
+    {
+        $cases = [
+            [400, $this->req('POST', '/annotations/', body: '')],
+            [400, $this->req('POST', '/annotations/', body: '{')],
+            [400, $this->req('POST', '/annotations/', body: '[]')],
+            [400, $this->req('POST', '/annotations/', body: '{}')],
+            [400, $this->req('POST', '/annotations/', body: '3')],
+            [413, $this->req('POST', '/annotations/', body: str_repeat(' ', 2 * 1024 * 1024 + 1))],
+            [400, $this->req('POST', '/annotations/', body: json_encode((new Author())->rating('https://example.com/' . str_repeat('a', 2048), 3)))],
+            [400, $this->req('POST', '/annotations/by-id', body: '3')],
+            [400, $this->req('GET', '/annotations/', ['page' => 'x'])],
+            [200, $this->req('GET', '/annotations/', ['page' => (string) PHP_INT_MAX])],
+            [406, $this->req('GET', '/annotations/', headers: ['accept' => 'text/html'])],
+            [405, $this->req('PUT', '/annotations/')],
+            [404, $this->req('GET', '/nope')],
+        ];
+        foreach ($cases as $i => [$status, $req]) {
+            self::assertSame($status, $this->server->handle($req)['status'], "case {$i}");
+        }
+    }
+
+    private function publish(array $annotation): string
+    {
+        $res = $this->server->handle($this->req('POST', '/annotations/', body: json_encode($annotation)));
+        self::assertSame(201, $res['status'], $res['body']);
+        return basename(json_decode($res['body'], true)['id']);
     }
 
     public function testCollectionPaginationAndTarget(): void
